@@ -29,7 +29,7 @@ describe("make-self-contained", () => {
     using fixture = loadFixture(import.meta.dirname, "non-flat-merge-with-overlap");
     await run(fixture.ctx);
     const binary = fs.readFileSync(
-      path.join(fixture.ctx.workspacePath, ".yarn/releases/yarn-4.9.2.cjs"),
+      path.join(fixture.ctx.workspacePath, ".yarn/releases/yarn-4.18.1.cjs"),
       "utf8",
     );
     expect(binary).toContain("workspace");
