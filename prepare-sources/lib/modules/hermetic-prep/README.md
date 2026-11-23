@@ -9,7 +9,7 @@ monorepo checkout.
 Two common `package.json` patterns break once a workspace is isolated for
 downstream builds:
 
-1. **`packageManager`** (e.g. `"packageManager": "yarn@4.9.2"`) causes
+1. **`packageManager`** (e.g. `"packageManager": "yarn@4.18.1"`) causes
    Corepack to download that Yarn version. Hermetic builds have no network,
    so the download fails. This module first ensures Yarn is pinned via
    `.yarnrc.yml` `yarnPath` (downloading from `packageManager` when needed,

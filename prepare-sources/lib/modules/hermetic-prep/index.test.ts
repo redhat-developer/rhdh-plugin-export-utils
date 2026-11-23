@@ -50,19 +50,19 @@ describe("hermetic-prep", () => {
     clearYarnInstall(fixture.ctx.workspacePath);
     writeYarnrc(fixture.ctx.workspacePath, "nodeLinker: node-modules\n");
 
-    const downloadYarn = stubDownloadYarn("downloaded-yarn-4.9.2\n");
+    const downloadYarn = stubDownloadYarn("downloaded-yarn-4.18.1\n");
     await runWithDeps(fixture.ctx, { downloadYarn });
 
-    expect(downloadYarn).toHaveBeenCalledWith("4.9.2", expect.stringContaining("yarn-4.9.2.cjs"));
+    expect(downloadYarn).toHaveBeenCalledWith("4.18.1", expect.stringContaining("yarn-4.18.1.cjs"));
     expect(readYarnrc(fixture.ctx.workspacePath)).toContain(
-      "yarnPath: .yarn/releases/yarn-4.9.2.cjs",
+      "yarnPath: .yarn/releases/yarn-4.18.1.cjs",
     );
     expect(
       fs.readFileSync(
-        path.join(fixture.ctx.workspacePath, ".yarn/releases/yarn-4.9.2.cjs"),
+        path.join(fixture.ctx.workspacePath, ".yarn/releases/yarn-4.18.1.cjs"),
         "utf8",
       ),
-    ).toBe("downloaded-yarn-4.9.2\n");
+    ).toBe("downloaded-yarn-4.18.1\n");
     const pkg = JSON.parse(
       fs.readFileSync(path.join(fixture.ctx.workspacePath, "package.json"), "utf8"),
     );
@@ -88,7 +88,7 @@ describe("hermetic-prep", () => {
     await runWithDeps(fixture.ctx, { downloadYarn: stubDownloadYarn() });
 
     const yarnrc = readYarnrc(fixture.ctx.workspacePath);
-    expect(yarnrc).toContain("yarnPath: .yarn/releases/yarn-4.9.2.cjs");
+    expect(yarnrc).toContain("yarnPath: .yarn/releases/yarn-4.18.1.cjs");
     expect(yarnrc).not.toContain("yarn-old.cjs");
   });
 
@@ -106,11 +106,11 @@ describe("hermetic-prep", () => {
     try {
       await run(fixture.ctx);
       expect(fetchMock).toHaveBeenCalledWith(
-        "https://repo.yarnpkg.com/4.9.2/packages/yarnpkg-cli/bin/yarn.js",
+        "https://repo.yarnpkg.com/4.18.1/packages/yarnpkg-cli/bin/yarn.js",
       );
       expect(
         fs.readFileSync(
-          path.join(fixture.ctx.workspacePath, ".yarn/releases/yarn-4.9.2.cjs"),
+          path.join(fixture.ctx.workspacePath, ".yarn/releases/yarn-4.18.1.cjs"),
           "utf8",
         ),
       ).toBe("real-download\n");
@@ -146,7 +146,9 @@ describe("hermetic-prep", () => {
 
     await runWithDeps(fixture.ctx, { downloadYarn: stubDownloadYarn() });
 
-    expect(readYarnrc(fixture.ctx.workspacePath)).toBe("yarnPath: .yarn/releases/yarn-4.9.2.cjs\n");
+    expect(readYarnrc(fixture.ctx.workspacePath)).toBe(
+      "yarnPath: .yarn/releases/yarn-4.18.1.cjs\n",
+    );
   });
 
   it("ensures replaced yarnPath lines end with a newline", async () => {
@@ -157,7 +159,9 @@ describe("hermetic-prep", () => {
 
     await runWithDeps(fixture.ctx, { downloadYarn: stubDownloadYarn() });
 
-    expect(readYarnrc(fixture.ctx.workspacePath)).toBe("yarnPath: .yarn/releases/yarn-4.9.2.cjs\n");
+    expect(readYarnrc(fixture.ctx.workspacePath)).toBe(
+      "yarnPath: .yarn/releases/yarn-4.18.1.cjs\n",
+    );
   });
 
   it("fails when yarn binary and root package.json are both missing", async () => {
