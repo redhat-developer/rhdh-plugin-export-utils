@@ -44,6 +44,12 @@ on:
         required: false
         default: ""
 
+      workspaces:
+        description: whitespace-separated workspace names or regex patterns the update is scoped to. Required (or workspace-path) when any target branch is a release branch; whole-repository updates are main-only.
+        type: string
+        required: false
+        default: ""
+
       exclude-workspaces:
         type: string
         required: false
@@ -92,6 +98,7 @@ jobs:
           INPUT_OVERLAY_REPO: ${{ inputs.overlay-repo }}
           INPUT_RELEASE_BRANCH_PATTERN: ${{ inputs.release-branch-pattern }}
           INPUT_WORKSPACE_PATH: ${{ inputs.workspace-path }}
+          INPUT_WORKSPACES: ${{ inputs.workspaces }}
           INPUT_SINGLE_BRANCH: ${{ inputs.single-branch }}
           INPUT_PR_TO_UPDATE: ${{ inputs.pr-to-update }}
           INPUT_ALLOW_WORKSPACE_ADDITION: ${{ inputs.allow-workspace-addition }}
@@ -187,6 +194,53 @@ jobs:
           for overlayRepoBranch in "${!overlayRepoBranchToBackstageVersion[@]}"
           do
             message "  - ${overlayRepoBranch} -> Backstage ${overlayRepoBranchToBackstageVersion[${overlayRepoBranch}]}"
+          done
+
+          # Whole-repository updates are main-only: when any watched branch is
+          # a release branch, the run must be scoped to explicit workspaces
+          # (workspace-path for a single workspace, or workspaces patterns).
+          releaseBranches=""
+          for overlayRepoBranch in "${!overlayRepoBranchToBackstageVersion[@]}"
+          do
+            if [[ "${overlayRepoBranch}" != "main" ]]
+            then
+              releaseBranches="${releaseBranches} ${overlayRepoBranch}"
+            fi
+          done
+          if [[ -n "${releaseBranches}" && "${INPUT_WORKSPACE_PATH}" == "" && "${INPUT_WORKSPACES}" == "" ]]
+          then
+            message "ERROR: whole-repository updates are main-only, but this run targets release branches:${releaseBranches}"
+            message "Scope the run with 'workspace-path' (single workspace) or 'workspaces' (workspace name patterns), or set single-branch to main."
+            exit 1
+          fi
+
+          # Release branches only receive updates for mandatory workspaces:
+          # those listed in the overlay repository's supported/community
+          # package lists on the target branch. Collected per branch here and
+          # enforced in the Gather Workspaces step.
+          echo '{}' > mandatory-workspaces.json
+          for overlayRepoBranch in "${!overlayRepoBranchToBackstageVersion[@]}"
+          do
+            if [[ "${overlayRepoBranch}" == "main" ]]
+            then
+              continue
+            fi
+            branchWorkspaces=$(
+              for listFile in rhdh-supported-packages.txt rhdh-community-packages.txt
+              do
+                gh api --header 'Accept: application/vnd.github.v3.raw' "repos/${INPUT_OVERLAY_REPO}/contents/${listFile}?ref=${overlayRepoBranch}" 2>/dev/null || true
+              done | sed -e 's/#.*//' -e '/^[[:space:]]*$/d' | cut -d/ -f1 | sort -u
+            )
+            if [[ -z "${branchWorkspaces}" ]]
+            then
+              message "ERROR: no supported/community package list found on branch ${overlayRepoBranch} of ${INPUT_OVERLAY_REPO}"
+              message "Release-branch updates are restricted to workspaces listed in rhdh-supported-packages.txt and rhdh-community-packages.txt"
+              exit 1
+            fi
+            message "Mandatory workspaces on ${overlayRepoBranch}: $(echo ${branchWorkspaces} | tr '\n' ' ')"
+            workspacesJson=$(echo "${branchWorkspaces}" | jq -R . | jq -s .)
+            jq --arg branch "${overlayRepoBranch}" --argjson ws "${workspacesJson}" '.[$branch] = $ws' mandatory-workspaces.json > mandatory-workspaces.json.new
+            mv mandatory-workspaces.json.new mandatory-workspaces.json
           done
 
           echo -n '{' > branch-versions.json
@@ -592,6 +646,7 @@ jobs:
         shell: bash
         env:
           INPUT_EXCLUDE_WORKSPACES: ${{ inputs.exclude-workspaces }}
+          INPUT_WORKSPACES: ${{ inputs.workspaces }}
         run: |
           if [[ "${{ inputs.debug }}" == "true" ]]
           then
@@ -696,6 +751,47 @@ jobs:
             ')
           fi
 
+          # Filter to explicitly included workspaces (release-branch runs are
+          # required to be scoped this way or via workspace-path).
+
+          includeWorkspaces=$(echo "${INPUT_WORKSPACES}" | tr '\n' ' ')
+          if [[ -n "${includeWorkspaces}" && "$workspaces" != "null" ]]; then
+            workspaces=$(echo "$workspaces" | jq --arg include "${includeWorkspaces}" '
+              with_entries(
+                select(
+                  .value.workspace as $name |
+                  ($include | split(" ") | map(select(. != "")) | any(. as $pat | $name | test($pat)))
+                )
+              ) | if length == 0 then null else . end
+            ')
+          fi
+
+          # Release branches: keep only mandatory workspaces (those listed in
+          # the overlay repository's supported/community package lists on the
+          # target branch). Main keeps every workspace.
+
+          if [[ -f mandatory-workspaces.json && "$workspaces" != "null" ]]; then
+            dropped=$(echo "$workspaces" | jq -r --slurpfile mandatory mandatory-workspaces.json '
+              to_entries[]
+              | .value as $v
+              | select(($v.branch != "main") and ((($mandatory[0][$v.branch] // []) | index($v.workspace)) | not))
+              | "\($v.branch)__\($v.workspace)"
+            ')
+            if [[ -n "${dropped}" ]]; then
+              echo "Skipping non-mandatory workspaces on release branches:"
+              echo "${dropped}" | sed 's/^/  - /'
+            fi
+            workspaces=$(echo "$workspaces" | jq --slurpfile mandatory mandatory-workspaces.json '
+              with_entries(
+                select(
+                  .value as $v |
+                  ($v.branch == "main") or
+                  (($mandatory[0][$v.branch] // []) | index($v.workspace))
+                )
+              ) | if length == 0 then null else . end
+            ')
+          fi
+
           # Finally, prepare outputs for the next steps.
 
           if [[ "$workspaces" == "null" ]]
@@ -721,6 +817,7 @@ jobs:
         env:
           INPUT_OVERLAY_REPO: ${{ inputs.overlay-repo }}
           INPUT_WORKSPACE_PATH: ${{ inputs.workspace-path }}
+          INPUT_WORKSPACES: ${{ inputs.workspaces }}
           INPUT_EXCLUDE_WORKSPACES: ${{ inputs.exclude-workspaces }}
         with:
           script: |
@@ -730,6 +827,7 @@ jobs:
             const [overlayOwner, overlayName] = overlayRepo.split('/');
             const workspacePathFilter = core.getInput('workspace_path');
             const excludeWorkspaces = core.getInput('exclude_workspaces');
+            const includeWorkspaces = core.getInput('workspaces');
 
             const branchVersions = JSON.parse(fs.readFileSync('branch-versions.json', 'utf8'));
             const workspaces = JSON.parse(fs.readFileSync('workspaces.json', 'utf8') || '{}');
@@ -749,10 +847,33 @@ jobs:
               }
             }
 
+            if (includeWorkspaces) {
+              const patterns = includeWorkspaces.split(/\s+/).filter(Boolean);
+              if (!patterns.some(pat => 'backstage'.match(new RegExp(pat)))) {
+                core.info('workspaces filter does not match backstage workspace, skipping injection');
+                core.setOutput('workspace-keys', JSON.stringify(Object.keys(workspaces)));
+                return;
+              }
+            }
+
+            let mandatory = {};
+            try {
+              mandatory = JSON.parse(fs.readFileSync('mandatory-workspaces.json', 'utf8') || '{}');
+            } catch (e) {
+              core.warning(`Could not read mandatory-workspaces.json: ${e.message}`);
+            }
+
             let injected = false;
 
             for (const [branch, targetVersion] of Object.entries(branchVersions)) {
               const wsKey = `${branch}__backstage`;
+
+              // Release branches: only inject backstage when it is a
+              // mandatory workspace on that branch.
+              if (branch !== 'main' && !((mandatory[branch] || []).includes('backstage'))) {
+                core.info(`backstage workspace is not mandatory on ${branch}, skipping injection`);
+                continue;
+              }
 
               if (workspaces[wsKey]) {
                 core.info(`${wsKey} already discovered via NPM, skipping manifest injection`);
