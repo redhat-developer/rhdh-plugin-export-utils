@@ -1,0 +1,7 @@
+# No rewrite needed.
+__metadata:
+  version: 8
+
+"backend-api@npm:1.0.0":
+  version: 1.0.0
+  resolution: "backend-api@npm:1.0.0"

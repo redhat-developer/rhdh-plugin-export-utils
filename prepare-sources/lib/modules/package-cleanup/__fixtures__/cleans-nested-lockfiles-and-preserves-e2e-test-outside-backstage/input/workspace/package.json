@@ -1,0 +1,14 @@
+{
+  "name": "backstage",
+  "workspaces": [
+    "packages/app-legacy",
+    "packages/app-next",
+    "packages/e2e-test",
+    "packages/app*",
+    "packages/*",
+    "plugins/*"
+  ],
+  "dependencies": {
+    "e2e-test": "workspace:*"
+  }
+}

@@ -154,6 +154,7 @@ function dirAssertions(baseDir: string): DirAssertions {
  *
  * ```
  * __fixtures__/<name>/
+ * ├── overlay-name          → (optional) overlay workspace name, e.g. `backstage`
  * ├── root/                 → (optional) repo-root files, see below
  * ├── input/
  * │   ├── workspace/        → temp workspace (use plugins/, packages/, …)
@@ -189,7 +190,11 @@ function dirAssertions(baseDir: string): DirAssertions {
  * the source repo), its contents are copied to a temp overlay repo root and
  * `input/overlay/` is placed at `workspaces/<fixture-name>/` (the fixture
  * directory name is the workspace name for tier-list entries like
- * `<fixture-name>/plugins/foo`).
+ * `<fixture-name>/plugins/foo`). When the case title and the overlay workspace
+ * identity must differ — e.g. a module whose behavior is selected by a specific
+ * workspace name like `backstage` — put that name in `overlay-name`; the
+ * overlay is then placed at `workspaces/<overlay-name>/` instead, and
+ * `input/overlay-root/` becomes optional.
  *
  * @param testDir      Pass `import.meta.dirname` from your test file.
  * @param name         Fixture subdirectory name under the fixtures dir.
@@ -217,11 +222,20 @@ export function loadFixture(
 
   const inputOverlay = path.join(fixtureDir, "input", "overlay");
   const inputOverlayRoot = path.join(fixtureDir, "input", "overlay-root");
+  const overlayNameFile = path.join(fixtureDir, "overlay-name");
+  const overlayName = fs.existsSync(overlayNameFile)
+    ? fs.readFileSync(overlayNameFile, "utf8").trim()
+    : undefined;
 
-  if (fs.existsSync(inputOverlayRoot)) {
+  if (overlayName !== undefined || fs.existsSync(inputOverlayRoot)) {
+    if (overlayName !== undefined && !/^[\w-][\w.-]*$/.test(overlayName)) {
+      throw new Error(`invalid overlay-name in fixture ${name}: '${overlayName}'`);
+    }
     overlayRootDir = makeTempDir();
-    fs.cpSync(inputOverlayRoot, overlayRootDir.path, { recursive: true });
-    const overlayPath = path.join(overlayRootDir.path, "workspaces", name);
+    if (fs.existsSync(inputOverlayRoot)) {
+      fs.cpSync(inputOverlayRoot, overlayRootDir.path, { recursive: true });
+    }
+    const overlayPath = path.join(overlayRootDir.path, "workspaces", overlayName ?? name);
     fs.mkdirSync(overlayPath, { recursive: true });
     if (fs.existsSync(inputOverlay)) fs.cpSync(inputOverlay, overlayPath, { recursive: true });
     overlayDir = { path: overlayPath, [Symbol.dispose]() {} };

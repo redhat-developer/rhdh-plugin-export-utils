@@ -1,0 +1,12 @@
+{
+  "name": "backstage",
+  "workspaces": [
+    "packages/e2e-test",
+    "packages/app*",
+    "packages/*",
+    "plugins/*"
+  ],
+  "dependencies": {
+    "e2e-test": "workspace:*"
+  }
+}

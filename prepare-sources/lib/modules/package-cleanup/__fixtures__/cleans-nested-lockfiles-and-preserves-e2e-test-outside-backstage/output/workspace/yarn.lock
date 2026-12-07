@@ -1,0 +1,10 @@
+__metadata:
+  version: 8
+
+"e2e-test@workspace:packages/e2e-test":
+  version: 0.0.0-use.local
+  resolution: "e2e-test@workspace:packages/e2e-test"
+
+"typescript@npm:5.8.3":
+  version: 5.8.3
+  resolution: "typescript@npm:5.8.3"

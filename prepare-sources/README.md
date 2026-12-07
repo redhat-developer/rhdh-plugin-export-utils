@@ -31,7 +31,7 @@ node lib/cli.ts \
 | 4   | `plugin-removal`          | Remove unsupported/community plugins and update `plugins-list.yaml`            | Implemented     |
 | 5   | `file-cleanup`            | Strip test files, mocks, stories, and dev-only artifacts                       | Not implemented |
 | 6   | `protocol-resolution`     | Resolve `workspace:^` and `backstage:^` protocols; generate `type-shims`       | Not implemented |
-| 7   | `package-cleanup`         | Remove scrubbed entries from `yarn.lock`, clean `package.json` workspaces list | Not implemented |
+| 7   | `package-cleanup`         | Remove infrastructure references and strip Yarn patches without dropping pins  | Implemented     |
 | 8   | `hermetic-prep`           | Remove `packageManager` and monorepo `postinstall` scripts for Konflux         | Implemented     |
 | 9   | `inject-build-tools`      | Add `rhdh-cli` as a `file:` devDependency for offline export                   | Implemented     |
 | 10  | `build`                   | Install dependencies, compile TypeScript, and run `yarn build:all`             | Implemented     |

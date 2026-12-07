@@ -1,0 +1,37 @@
+{
+  "name": "source-root",
+  "workspaces": {
+    "packages": [
+      "packages/app",
+      "packages/backend",
+      "packages/e2e-test",
+      "packages/*",
+      "plugins/app",
+      "packages/unrelated"
+    ],
+    "nohoist": [
+      "**/backend"
+    ]
+  },
+  "dependencies": {
+    "app": "workspace:*",
+    "@local/app": "1.0.0"
+  },
+  "devDependencies": {
+    "app-next": "workspace:*",
+    "e2e-test": "workspace:*",
+    "app-tools": "1.0.0"
+  },
+  "peerDependencies": {
+    "app-legacy": "workspace:*",
+    "legacy-app": "1.0.0"
+  },
+  "optionalDependencies": {
+    "backend": "workspace:*",
+    "backend-utils": "1.0.0"
+  },
+  "resolutions": {
+    "e2e-test": "1.0.0",
+    "got": "patch:got@npm%3A11.8.2#./got.patch"
+  }
+}
