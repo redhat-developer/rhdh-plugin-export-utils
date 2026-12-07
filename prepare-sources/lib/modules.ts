@@ -7,9 +7,11 @@ import { run as generateManifests } from "./modules/generate-manifests/index.ts"
 import { run as pluginRemoval } from "./modules/plugin-removal/index.ts";
 import { run as fileCleanup } from "./modules/file-cleanup/index.ts";
 import { run as protocolResolution } from "./modules/protocol-resolution/index.ts";
+import { run as build } from "./modules/build/index.ts";
 
-async function notImplemented(ctx: ModuleContext): Promise<void> {
+function notImplemented(ctx: ModuleContext): Promise<void> {
   ctx.log("not yet implemented");
+  return Promise.resolve();
 }
 
 /** Order is the contract. Replace `notImplemented` with a real module import when implementing. */
@@ -23,7 +25,7 @@ export const MODULES: readonly PipelineModule[] = [
   { name: "package-cleanup", run: notImplemented },
   { name: "hermetic-prep", run: hermeticPrep },
   { name: "inject-build-tools", run: injectBuildTools },
-  { name: "build", run: notImplemented },
+  { name: "build", run: build },
   { name: "re-export", run: notImplemented },
   { name: "validate", run: notImplemented },
   { name: "construct-artifact", run: notImplemented },

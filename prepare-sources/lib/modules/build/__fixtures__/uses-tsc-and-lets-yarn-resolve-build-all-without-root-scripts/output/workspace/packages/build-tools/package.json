@@ -1,0 +1,5 @@
+{
+  "name": "build-tools",
+  "private": true,
+  "scripts": { "build:all": "backstage-cli repo build --all" }
+}
