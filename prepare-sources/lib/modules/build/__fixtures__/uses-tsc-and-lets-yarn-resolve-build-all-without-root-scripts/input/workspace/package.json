@@ -1,0 +1,6 @@
+{
+  "name": "example-workspace",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "devDependencies": { "typescript": "^5.5.4" }
+}

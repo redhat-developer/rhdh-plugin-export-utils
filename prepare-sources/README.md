@@ -34,7 +34,7 @@ node lib/cli.ts \
 | 7   | `package-cleanup`         | Remove scrubbed entries from `yarn.lock`, clean `package.json` workspaces list | Not implemented |
 | 8   | `hermetic-prep`           | Remove `packageManager` and monorepo `postinstall` scripts for Konflux         | Implemented     |
 | 9   | `inject-build-tools`      | Add `rhdh-cli` as a `file:` devDependency for offline export                   | Implemented     |
-| 10  | `build`                   | Run `yarn install` + `tsc` + build to validate the transformation              | Not implemented |
+| 10  | `build`                   | Install dependencies, compile TypeScript, and run `yarn build:all`             | Implemented     |
 | 11  | `re-export`               | Re-export plugins, seed frontend lockfiles, extract OCI annotations            | Not implemented |
 | 12  | `validate`                | Compare initial-export vs. re-export to detect dependency drift                | Not implemented |
 | 13  | `construct-artifact`      | Bundle the validated workspace into an OCI artifact with annotations           | Not implemented |
@@ -70,7 +70,7 @@ __fixtures__/<case>/
 
 - If `output/<side>/` is present, the test asserts the result matches it exactly.
 - If `output/<side>/` is absent, the test asserts no changes from `input/<side>/` (immutability).
-- If an `error` file is present, the test asserts the module throws with the given message (or regex pattern if wrapped in `/slashes/`).
+- If an `error` file is present, the test asserts the module throws with the given message (or regex pattern if wrapped in `/slashes/`). Include `output/` to check files left behind after the error; otherwise only the error is checked.
 - If `root/` is present, the workspace is nested under `<temp>/workspaces/test/` and `root/` is copied to `<temp>/`, so `path.resolve(workspacePath, '../..')` reaches the simulated repo root.
 
 The `testInputOutputExpectations()` helper in `lib/test-utils.ts` auto-generates test cases from all fixture subdirectories.

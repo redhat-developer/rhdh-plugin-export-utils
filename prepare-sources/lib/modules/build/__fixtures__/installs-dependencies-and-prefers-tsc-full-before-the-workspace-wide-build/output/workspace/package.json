@@ -1,0 +1,9 @@
+{
+  "name": "example-workspace",
+  "private": true,
+  "scripts": {
+    "tsc": "tsc",
+    "tsc:full": "tsc --incremental false",
+    "build:all": "backstage-cli repo build --all"
+  }
+}

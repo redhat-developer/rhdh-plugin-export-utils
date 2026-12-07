@@ -1,0 +1,8 @@
+{
+  "name": "example-workspace",
+  "private": true,
+  "scripts": {
+    "check": "yarn tsc:full",
+    "build": "backstage-cli repo build --all"
+  }
+}

@@ -293,7 +293,8 @@ export function loadFixture(
  * Each fixture becomes a distinct `it()` test case named after the directory.
  * - If `output/` exists → runs the module and asserts output matches.
  * - If `output/` is absent → runs and asserts no changes to input.
- * - If an `error` file exists → asserts the module rejects with that message.
+ * - If an `error` file exists → asserts the module rejects with that message;
+ *   also compares the resulting trees if the fixture supplies `output/`.
  *
  * Use this as the standard test body for a module. For cases needing extra
  * assertions (e.g. checking log calls), add explicit tests alongside using
@@ -335,10 +336,11 @@ export function testInputOutputExpectations(
           const expected =
             raw.startsWith("/") && raw.endsWith("/") ? new RegExp(raw.slice(1, -1)) : raw;
           await expect(run(fixture.ctx)).rejects.toThrow(expected);
+          if (!fs.existsSync(path.join(fixtureDir, "output"))) return;
         } else {
           await run(fixture.ctx);
-          fixture.expectMatchesExpected();
         }
+        fixture.expectMatchesExpected();
       });
     }
   });
