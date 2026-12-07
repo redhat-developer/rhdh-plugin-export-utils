@@ -1,0 +1,14 @@
+{
+  "name": "@local/catalog-client",
+  "workspaces": [
+    "packages/app"
+  ],
+  "dependencies": {
+    "app-client": "^2.0.0"
+  },
+  "resolutions": {
+    "http-client": "npm:@vendor/client@~2.0.0",
+    "@vendor/client": "npm:^2.0.0",
+    "unpatched": "npm:1.0.0"
+  }
+}

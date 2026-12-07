@@ -1,0 +1,10 @@
+__metadata:
+  version: 8
+
+"@local/app@npm:1.0.0":
+  version: 1.0.0
+  resolution: "@local/app@npm:1.0.0"
+
+"got@npm:11.8.2":
+  version: 11.8.2
+  resolution: "got@npm:11.8.2"

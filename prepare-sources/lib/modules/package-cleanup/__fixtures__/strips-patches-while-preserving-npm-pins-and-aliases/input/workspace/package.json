@@ -1,0 +1,7 @@
+{
+  "name": "@local/catalog-plugin",
+  "resolutions": {
+    "@yarnpkg/core/got": "patch:got@npm%3A11.8.2#./got.patch",
+    "@yarnpkg/core/http-client": "patch:got@npm%3A~11.8.0#./got.patch"
+  }
+}

@@ -1,0 +1,1 @@
+{"name":"exported","dependencies":{"app":"workspace:*"},"resolutions":{"got":"patch:not-a-descriptor"}}

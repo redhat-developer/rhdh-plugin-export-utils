@@ -1,0 +1,29 @@
+__metadata:
+  version: 8
+
+"@local/app@npm:1.0.0":
+  version: 1.0.0
+  resolution: "@local/app@npm:1.0.0"
+
+"app@workspace:*, app@workspace:packages/app":
+  version: 0.0.0-use.local
+
+"app-legacy@workspace:packages/app-legacy":
+  version: 0.0.0-use.local
+
+"app-next@workspace:packages/app-next":
+  version: 0.0.0-use.local
+
+"backend@workspace:packages/backend":
+  version: 0.0.0-use.local
+
+"e2e-test@npm:1.0.0":
+  version: 1.0.0
+
+"got@npm:11.8.2":
+  version: 11.8.2
+  resolution: "got@npm:11.8.2"
+
+"got@patch:got@npm%3A11.8.2#./got.patch":
+  version: 11.8.2
+  resolution: "got@patch:got@npm%3A11.8.2#./got.patch::version=11.8.2&hash=c72c31"

@@ -1,0 +1,29 @@
+{
+  "name": "source-root",
+  "workspaces": {
+    "packages": [
+      "packages/backend",
+      "packages/*",
+      "plugins/app",
+      "packages/unrelated"
+    ],
+    "nohoist": [
+      "**/backend"
+    ]
+  },
+  "dependencies": {
+    "@local/app": "1.0.0"
+  },
+  "devDependencies": {
+    "app-tools": "1.0.0"
+  },
+  "peerDependencies": {
+    "legacy-app": "1.0.0"
+  },
+  "optionalDependencies": {
+    "backend-utils": "1.0.0"
+  },
+  "resolutions": {
+    "got": "npm:11.8.2"
+  }
+}

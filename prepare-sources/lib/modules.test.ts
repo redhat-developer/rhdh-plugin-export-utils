@@ -22,7 +22,7 @@ describe("MODULES", () => {
   });
 
   it("logs from notImplemented stub modules", async () => {
-    const stub = MODULES.find((m) => m.name === "package-cleanup");
+    const stub = MODULES.find((m) => m.name === "build");
     assert.isDefined(stub);
 
     const log = vi.fn();
