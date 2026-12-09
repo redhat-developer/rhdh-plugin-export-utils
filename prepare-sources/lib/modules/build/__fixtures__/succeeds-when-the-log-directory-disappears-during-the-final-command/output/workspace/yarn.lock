@@ -1,0 +1,8 @@
+__metadata:
+  version: 8
+
+"@test-fixture/added-by-fake-yarn-install@npm:0.0.0":
+  version: 0.0.0
+  resolution: "@test-fixture/added-by-fake-yarn-install@npm:0.0.0"
+  languageName: node
+  linkType: hard

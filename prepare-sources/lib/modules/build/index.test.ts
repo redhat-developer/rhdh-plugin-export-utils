@@ -98,5 +98,69 @@ describe("build", () => {
         cause: { message: "terminated by SIGTERM" },
       });
     });
+
+    it("keeps the exit status when the failed command's log cannot be read back", async () => {
+      using fixture = loadFixture(
+        import.meta.dirname,
+        "keeps-the-failure-cause-when-yarn-deletes-the-command-log",
+      );
+      const result = run(fixture.ctx);
+      await expect(result).rejects.toMatchObject({ cause: { message: "exited with code 17" } });
+      expect(vi.mocked(fixture.ctx.log).mock.calls).toEqual([
+        ["running yarn install --no-immutable"],
+        ["running yarn tsc"],
+      ]);
+      await expect(result).rejects.toThrow(`yarn tsc failed in '${fixture.ctx.workspacePath}'`);
+    });
+
+    it("times out a hanging command, prints its log, and reports the timeout", async () => {
+      using fixture = loadFixture(
+        import.meta.dirname,
+        "installs-dependencies-and-prefers-tsc-full-before-the-workspace-wide-build",
+      );
+      vi.stubEnv("BUILD_TEST_HANG_AT", "install --no-immutable");
+      vi.stubEnv("BUILD_TEST_HANG_MS", "30000");
+      vi.stubEnv("PREPARE_SOURCES_BUILD_TIMEOUT_MINUTES", "0.005");
+      const result = run(fixture.ctx);
+      await expect(result).rejects.toMatchObject({
+        cause: { message: "timed out after 0.005 minutes" },
+      });
+      expect(fixture.ctx.log).toHaveBeenCalledWith(
+        "stdout from install --no-immutable\nstderr from install --no-immutable",
+      );
+      await expect(result).rejects.toThrow("yarn install --no-immutable failed");
+    });
+
+    it("logs a heartbeat with elapsed time and log size while a command runs", async () => {
+      using fixture = loadFixture(
+        import.meta.dirname,
+        "installs-dependencies-and-prefers-tsc-full-before-the-workspace-wide-build",
+      );
+      vi.stubEnv("BUILD_TEST_HANG_AT", "install --no-immutable");
+      vi.stubEnv("BUILD_TEST_HANG_MS", "400");
+      vi.stubEnv("PREPARE_SOURCES_BUILD_HEARTBEAT_MS", "50");
+      await run(fixture.ctx);
+      const heartbeats = vi
+        .mocked(fixture.ctx.log)
+        .mock.calls.map(([message]) => message)
+        .filter((message) => message.startsWith("yarn install --no-immutable still running"));
+      expect(heartbeats.length).toBeGreaterThan(0);
+      for (const message of heartbeats) {
+        expect(message).toMatch(
+          /yarn install --no-immutable still running \(\d+s elapsed, log \d+ bytes\)/,
+        );
+      }
+    });
+
+    it("rejects an invalid timeout configuration", async () => {
+      using fixture = loadFixture(
+        import.meta.dirname,
+        "installs-dependencies-and-prefers-tsc-full-before-the-workspace-wide-build",
+      );
+      vi.stubEnv("PREPARE_SOURCES_BUILD_TIMEOUT_MINUTES", "soon");
+      await expect(run(fixture.ctx)).rejects.toThrow(
+        "Invalid PREPARE_SOURCES_BUILD_TIMEOUT_MINUTES 'soon': expected a positive number",
+      );
+    });
   });
 });
