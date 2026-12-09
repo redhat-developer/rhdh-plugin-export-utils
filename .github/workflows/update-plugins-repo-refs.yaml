@@ -16,7 +16,7 @@ on:
         required: true
 
       single-branch:
-        description: If provided, only this branch receives updates (the release branch pattern is still used to find the minimum target backstage version). Must be main or a release-x.y branch; when no PR is being refreshed, it must be one of the latest release-x.y branches.
+        description: If provided, only this branch receives updates and is considered, both for the minimum target backstage version and the fetched overlay branches. Must be main or a release-x.y branch; when no PR is being refreshed, it must be one of the latest release-x.y branches.
         type: string
         required: false
         default: ""
@@ -169,6 +169,15 @@ jobs:
             fi
           fi
 
+          # With single-branch set, only that branch is considered: fetch its
+          # versions.json and use its Backstage version as the discovery floor,
+          # instead of fetching every release-branch-pattern branch first and
+          # trimming afterwards.
+          if [[ "${INPUT_SINGLE_BRANCH}" != "" ]]
+          then
+            overlayRepoBranchesString="${INPUT_SINGLE_BRANCH}"
+          fi
+
           declare -A overlayRepoBranchToBackstageVersion=()
           for overlayRepoBranch in ${overlayRepoBranchesString}
           do
@@ -183,13 +192,6 @@ jobs:
           minimalBackstageVersion=$(IFS=$'\n' && echo "${overlayRepoBranchToBackstageVersion[*]}" | sort -V | head -n1)
           message "Minimal considered backstage version: ${minimalBackstageVersion}"
 
-          if [[ "${INPUT_SINGLE_BRANCH}" != "" ]]
-          then
-            singleBranchBackstageVersion="${overlayRepoBranchToBackstageVersion[${INPUT_SINGLE_BRANCH}]}"
-            overlayRepoBranchToBackstageVersion=()
-            overlayRepoBranchToBackstageVersion[${INPUT_SINGLE_BRANCH}]="${singleBranchBackstageVersion}"
-          fi
-          
           message "Watched overlay branches:"
           for overlayRepoBranch in "${!overlayRepoBranchToBackstageVersion[@]}"
           do
@@ -754,13 +756,18 @@ jobs:
           # Filter to explicitly included workspaces (release-branch runs are
           # required to be scoped this way or via workspace-path).
 
-          includeWorkspaces=$(echo "${INPUT_WORKSPACES}" | tr '\n' ' ')
-          if [[ -n "${includeWorkspaces}" && "$workspaces" != "null" ]]; then
+          # Zero cleaned patterns means no explicit include filter was given:
+          # keep every workspace. An empty `workspaces` input must not become
+          # a one-space string that activates the filter with no patterns and
+          # drops the whole set ("No workspace found").
+          includeWorkspaces=$(printf '%s' "${INPUT_WORKSPACES}" | tr '\n' ' ')
+          if [[ -n "${INPUT_WORKSPACES}" && "${workspaces}" != "null" ]]; then
             workspaces=$(echo "$workspaces" | jq --arg include "${includeWorkspaces}" '
               with_entries(
                 select(
                   .value.workspace as $name |
-                  ($include | split(" ") | map(select(. != "")) | any(. as $pat | $name | test($pat)))
+                  ($include | split(" ") | map(select(. != ""))) as $pats |
+                  (($pats | length) == 0) or ($pats | any(. as $pat | $name | test($pat)))
                 )
               ) | if length == 0 then null else . end
             ')
