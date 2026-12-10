@@ -1,0 +1,10 @@
+[
+  {
+    "tool": "yarn",
+    "args": [
+      "install",
+      "--immutable"
+    ],
+    "cwd": "."
+  }
+]

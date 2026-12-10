@@ -1,0 +1,5 @@
+{
+  "fixtures-no-colon-plugin": "eyJmYWtlLWR5bmFtaWMtcGFja2FnZXMiOiJmaXh0dXJlcy1uby1jb2xvbi1wbHVnaW4ifQ==",
+  "fixtures-topology-backend": "eyJmYWtlLWR5bmFtaWMtcGFja2FnZXMiOiJmaXh0dXJlcy10b3BvbG9neS1iYWNrZW5kIn0=",
+  "fixtures-topology-frontend": "eyJmYWtlLWR5bmFtaWMtcGFja2FnZXMiOiJmaXh0dXJlcy10b3BvbG9neS1mcm9udGVuZCJ9"
+}

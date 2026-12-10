@@ -1,0 +1,3 @@
+{
+  "failYarn": "tsc -p tsconfig.export.json"
+}

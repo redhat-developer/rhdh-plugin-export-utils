@@ -1,0 +1,10 @@
+{
+  "name": "@fixtures/helper-lib",
+  "version": "1.0.0",
+  "dependencies": {
+    "@fixtures/other-lib": "workspace:^"
+  },
+  "devDependencies": {
+    "@fixtures/other-lib": "workspace:^"
+  }
+}

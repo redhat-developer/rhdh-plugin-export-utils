@@ -1,0 +1,7 @@
+{
+  "name": "@fixtures/no-colon-plugin",
+  "version": "0.9.0",
+  "backstage": {
+    "role": "backend-plugin"
+  }
+}

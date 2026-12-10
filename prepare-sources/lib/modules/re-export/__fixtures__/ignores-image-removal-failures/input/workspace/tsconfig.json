@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "strict": true
+  },
+  "exclude": [
+    "dist",
+    "examples"
+  ]
+}
