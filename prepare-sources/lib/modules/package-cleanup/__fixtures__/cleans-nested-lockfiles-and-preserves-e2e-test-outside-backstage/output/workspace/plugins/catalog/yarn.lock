@@ -1,6 +1,0 @@
-__metadata:
-  version: 8
-
-"@vendor/client@npm:^2.0.0, @vendor/client@npm:~2.0.0":
-  version: 2.0.1
-  resolution: "@vendor/client@npm:2.0.1"

@@ -1,0 +1,18 @@
+__metadata:
+  version: 8
+
+"@vendor/client@npm:~2.0.0":
+  version: 2.0.1
+  resolution: "@vendor/client@npm:2.0.1"
+
+"@vendor/client@patch:@vendor/client@npm%3A~2.0.0#./.yarn/patches/client.patch":
+  version: 2.0.1
+  resolution: "@vendor/client@patch:@vendor/client@npm%3A2.0.1#./.yarn/patches/client.patch::version=2.0.1&hash=abc123"
+
+"got@npm:11.8.2":
+  version: 11.8.2
+  resolution: "got@npm:11.8.2"
+
+"got@patch:got@npm%3A11.8.2#./.yarn/patches/got-npm-11.8.2-c1eb105458.patch":
+  version: 11.8.2
+  resolution: "got@patch:got@npm%3A11.8.2#./.yarn/patches/got-npm-11.8.2-c1eb105458.patch::version=11.8.2&hash=c72c31"

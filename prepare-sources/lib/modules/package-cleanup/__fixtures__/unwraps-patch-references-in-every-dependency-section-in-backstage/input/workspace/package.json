@@ -1,0 +1,9 @@
+{
+  "name": "@local/patched-workspace",
+  "dependencies": {
+    "got": "patch:got@npm%3A11.8.2#./.yarn/patches/got-npm-11.8.2-c1eb105458.patch"
+  },
+  "devDependencies": {
+    "http-client": "patch:@vendor/client@npm%3A~2.0.0#./.yarn/patches/client.patch"
+  }
+}

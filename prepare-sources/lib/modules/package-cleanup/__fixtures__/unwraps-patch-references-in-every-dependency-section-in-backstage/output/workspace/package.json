@@ -1,0 +1,9 @@
+{
+  "name": "@local/patched-workspace",
+  "dependencies": {
+    "got": "npm:11.8.2"
+  },
+  "devDependencies": {
+    "http-client": "npm:@vendor/client@~2.0.0"
+  }
+}
