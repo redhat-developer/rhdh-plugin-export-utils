@@ -86,7 +86,7 @@ function stubOrasEnv(options?: { seedCache?: boolean }): void {
     const cached = path.join(tmp, "bin", "oras");
     fs.mkdirSync(path.dirname(cached), { recursive: true });
     fs.writeFileSync(cached, "fake oras binary");
-    fs.chmodSync(cached, 0o755);
+    fs.chmodSync(cached, 0o700);
   }
 }
 
@@ -392,7 +392,7 @@ describe("findOrasOnPath", () => {
     using dir = makeTempDir();
     const orasPath = path.join(dir.path, "oras");
     fs.writeFileSync(orasPath, "binary");
-    fs.chmodSync(orasPath, 0o755);
+    fs.chmodSync(orasPath, 0o700);
     vi.stubEnv("PATH", path.join(dir.path, "missing-dir") + path.delimiter + dir.path);
 
     expect(findOrasOnPath()).toBe(orasPath);
@@ -452,7 +452,7 @@ describe("defaultDownloadOras", () => {
 
     expect(bin).toBe(path.join(dir.path, "oras"));
     expect(fs.existsSync(path.join(dir.path, "oras.tar.gz"))).toBe(true);
-    expect((fs.statSync(bin).mode & 0o755) === 0o755).toBe(true);
+    expect((fs.statSync(bin).mode & 0o777) === 0o700).toBe(true);
   });
 
   it("throws when the download fails", async () => {
@@ -494,7 +494,7 @@ describe("ensureOras", () => {
     using dir = makeTempDir();
     const orasPath = path.join(dir.path, "oras");
     fs.writeFileSync(orasPath, "binary");
-    fs.chmodSync(orasPath, 0o755);
+    fs.chmodSync(orasPath, 0o700);
     vi.stubEnv("PATH", dir.path);
     const downloadOras = vi.fn();
 
@@ -506,7 +506,7 @@ describe("ensureOras", () => {
     using cache = makeTempDir();
     const cached = path.join(cache.path, "oras");
     fs.writeFileSync(cached, "binary");
-    fs.chmodSync(cached, 0o755);
+    fs.chmodSync(cached, 0o700);
     vi.stubEnv("PATH", "");
     const downloadOras = vi.fn();
 

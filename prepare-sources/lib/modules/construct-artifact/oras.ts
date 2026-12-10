@@ -6,8 +6,8 @@ import path from "node:path";
 /** oras version bootstrapped when the binary is not on `PATH` (matches CI). */
 const ORAS_VERSION = "1.2.2";
 
-/** File mode for the downloaded oras binary (rwxr-xr-x). */
-const EXECUTABLE_FILE_MODE = 0o755;
+/** File mode for the downloaded oras binary (rwx------, owner-only). */
+const EXECUTABLE_FILE_MODE = 0o700;
 
 /** Node platform → oras release asset OS segment (unsupported → absent). */
 const OS_NAMES: Partial<Record<NodeJS.Platform, string>> = {
