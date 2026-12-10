@@ -110,21 +110,23 @@ validates the artifact content, then skips the push with a warning. This keeps
 pipeline runs that only upload the workspace as a workflow artifact working
 until registry wiring is in place.
 
-The `oras` binary is resolved from `PATH`, then from a shared
-`${TMPDIR}/bin/oras` cache, and is otherwise downloaded from the oras GitHub
-releases (linux/darwin, amd64/arm64).
+The `oras` CLI must be available on `PATH` — the module does not install or
+download it and fails with a clear error when it is missing. GitHub-hosted
+runners no longer ship `oras`, so the calling workflow must provide it (for
+example via a SHA-pinned `oras-project/setup-oras` step before running the
+pipeline).
 
 ## Error conditions
 
-| Condition                                              | Behavior                                |
-| ------------------------------------------------------ | --------------------------------------- |
-| Filtered `plugins-list.yaml` missing in overlay        | Throw (artifact is unusable without it) |
-| Registry configured but annotations file missing       | Throw                                   |
-| Annotations file not a JSON object of strings          | Throw                                   |
-| Registry configured but branch not detectable          | Throw (hints `OVERLAY_BRANCH`)          |
-| `REGISTRY_AUTH_FILE` set but file missing              | Throw                                   |
-| `oras push` fails                                      | Throw with the command's stderr         |
-| oras bootstrap on an unsupported platform/architecture | Throw                                   |
+| Condition                                        | Behavior                                |
+| ------------------------------------------------ | --------------------------------------- |
+| Filtered `plugins-list.yaml` missing in overlay  | Throw (artifact is unusable without it) |
+| Registry configured but annotations file missing | Throw                                   |
+| Annotations file not a JSON object of strings    | Throw                                   |
+| Registry configured but branch not detectable    | Throw (hints `OVERLAY_BRANCH`)          |
+| `REGISTRY_AUTH_FILE` set but file missing        | Throw                                   |
+| `oras push` fails                                | Throw with the command's stderr         |
+| `oras` not found on `PATH`                       | Throw (with install guidance)           |
 
 ## Tests
 
@@ -136,7 +138,7 @@ Fixtures under `__fixtures__/` cover both halves of the module:
   nested plugin paths, exclusion of build output and checkout artifacts).
   A fixture without `output/artifact/` names a push-behavior case instead.
 - **Push behavior** — every fixture also runs the module through the shared
-  command harness: the spawned `git`/`oras`/`tar` invocations are intercepted
+  command harness: the spawned `git`/`oras` invocations are intercepted
   by `lib/testing/fake-commands.ts` and asserted in order against the
   fixture's `expected-commands.json` (`[]` when the push is skipped).
   Failure modes come from `commands-config.json` (`gitBranch`, `failOras`), and
@@ -145,5 +147,4 @@ Fixtures under `__fixtures__/` cover both halves of the module:
 
 A few behaviors that fixtures cannot express stay as explicit tests: the
 staged layout visible from the push working directory, auth-file handling,
-and unit coverage of the oras bootstrap chain (PATH lookup, cached binary,
-release download and extraction, platform/asset mapping, tag sanitation).
+and unit coverage of the oras `PATH` resolution and tag sanitation.

@@ -7,22 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import {
   loadFixture,
   makeTempDir,
-  mockFetch,
   setUpCommandHarness,
   testInputOutputExpectations,
 } from "../../test-utils.ts";
-import { createFakeSpawnSync, type TraceEntry } from "../../testing/fake-commands.ts";
 import { isRecord } from "../../misc-utils.ts";
 import { buildArtifactTree } from "./artifact-tree.ts";
-import { readPluginAnnotations, run, runWithDeps } from "./index.ts";
-import {
-  buildImageRef,
-  defaultDownloadOras,
-  ensureOras,
-  findOrasOnPath,
-  orasAssetSuffix,
-  sanitizeTag,
-} from "./oras.ts";
+import { readPluginAnnotations, run } from "./index.ts";
+import { buildImageRef, findOrasOnPath, sanitizeTag } from "./oras.ts";
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
@@ -71,31 +62,23 @@ function spawnResult(status: number, stdout = "", stderr = ""): SpawnSyncReturns
   return { pid: 0, output: [stdout, stderr], stdout, stderr, status, signal: null };
 }
 
-/**
- * Stub `TMPDIR` and `PATH` for deterministic oras resolution: the shared
- * `${TMPDIR}/bin/oras` cache lives in a fresh temp dir. Pre-creates the
- * cache entry unless `seedCache: false` is passed (to exercise the default
- * downloader).
- */
-function stubOrasEnv(options?: { seedCache?: boolean }): void {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "construct-artifact-test-"));
-  onTestFinished(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  vi.stubEnv("TMPDIR", tmp);
-  vi.stubEnv("PATH", "");
-  if (options?.seedCache !== false) {
-    const cached = path.join(tmp, "bin", "oras");
-    fs.mkdirSync(path.dirname(cached), { recursive: true });
-    fs.writeFileSync(cached, "fake oras binary");
-    fs.chmodSync(cached, 0o700);
-  }
+/** Put a fake executable `oras` on a stubbed `PATH`. */
+function stubOrasOnPath(): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "construct-artifact-fake-oras."));
+  onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const orasPath = path.join(dir, "oras");
+  fs.writeFileSync(orasPath, "fake oras binary");
+  fs.chmodSync(orasPath, 0o700);
+  vi.stubEnv("PATH", dir);
 }
 
 /**
- * Stub the push environment from a fixture's `push-env.json`
- * (on top of {@link stubOrasEnv}).
+ * Stub the push environment from a fixture's `push-env.json`, on top of a
+ * stubbed `PATH` carrying a fake `oras` (a fixture may override `PATH` itself,
+ * e.g. to exercise the missing-binary failure).
  */
-function setUpPushEnv(fixtureName: string, options?: { seedCache?: boolean }): void {
-  stubOrasEnv(options);
+function setUpPushEnv(fixtureName: string): void {
+  stubOrasOnPath();
   const fixtureDir = path.join(FIXTURES_DIR, fixtureName);
   const raw: unknown = JSON.parse(fs.readFileSync(path.join(fixtureDir, "push-env.json"), "utf8"));
   if (!isRecord(raw)) {
@@ -173,13 +156,16 @@ describe("construct-artifact content", () => {
  * Push-behavior fixture catalog. Every fixture runs the module with the
  * command harness; invocations are asserted against `expected-commands.json`
  * (`[]` when the push is skipped), failure modes come from
- * `commands-config.json`, and per-fixture push configuration comes from
- * `push-env.json`:
+ * `commands-config.json`, and per-fixture push configuration from
+ * `push-env.json` (the registry, branch, and commit environment — and
+ * optionally `PATH`, to exercise the missing-oras failure):
  *
  * - `derives-branch-and-commit-from-overlay-git` — git queries then oras push,
  *   with the branch from the (faked) overlay checkout
  * - `pushes-staged-artifact-with-annotations` — oras push carrying the
  *   overlay-commit, source-ref, and per-plugin annotations
+ * - `throws-when-oras-is-not-on-path` — registry configured but no `oras`
+ *   executable on `PATH` → clear error, no commands run
  * - `throws-when-oras-push-fails` — push failure surfaces the command output
  * - `throws-when-overlay-branch-cannot-be-detected` — detached checkout and
  *   no `OVERLAY_BRANCH` override
@@ -194,8 +180,7 @@ describe("construct-artifact push", () => {
   testInputOutputExpectations(import.meta.dirname, run, {
     setup: (fixture, fixtureDir) => {
       if (fs.existsSync(path.join(fixtureDir, "push-env.json"))) {
-        const name = path.basename(fixtureDir);
-        setUpPushEnv(name);
+        setUpPushEnv(path.basename(fixtureDir));
       } else {
         vi.stubEnv("PREPARED_SOURCES_REGISTRY", "");
       }
@@ -243,8 +228,8 @@ describe("construct-artifact push", () => {
 
   it("throws a clear error when the git state query fails", async () => {
     using fixture = loadFixture(import.meta.dirname, PUSH_FIXTURE);
-    stubOrasEnv();
     vi.stubEnv("PREPARED_SOURCES_REGISTRY", "quay.io/rhdh/prepared-sources");
+    vi.stubEnv("PATH", "");
     spawnMock.mockImplementation((file) => {
       if (file === "git") {
         return spawnResult(128, "", "fatal: not a git repository\n");
@@ -283,26 +268,6 @@ describe("construct-artifact push", () => {
 
     await expect(run(fixture.ctx)).rejects.toThrow(/REGISTRY_AUTH_FILE/);
     expect(spawnMock).not.toHaveBeenCalled();
-  });
-
-  it("bootstraps oras through the default downloader when nothing is cached", async () => {
-    using fixture = loadFixture(import.meta.dirname, PUSH_FIXTURE);
-    setUpPushEnv(PUSH_FIXTURE, { seedCache: false });
-    const suffix = orasAssetSuffix(process.platform, process.arch);
-    if (suffix === null) throw new Error("unsupported test platform");
-    mockFetch({
-      [`https://github.com/oras-project/oras/releases/download/v1.2.2/oras_1.2.2_${suffix}.tar.gz`]:
-        { body: "fake-archive", status: 200, ok: true },
-    });
-    const trace: TraceEntry[] = [];
-    spawnMock.mockImplementation(
-      createFakeSpawnSync({ workspacePath: fixture.ctx.workspacePath, commands: {}, trace }),
-    );
-
-    await run(fixture.ctx);
-
-    expect(trace.map((entry) => entry.tool)).toEqual(["tar", "oras"]);
-    expect(trace[0]?.args).toEqual(["-xzf", "<tmp>/bin/oras.tar.gz", "-C", "<tmp>/bin", "oras"]);
   });
 });
 
@@ -384,7 +349,7 @@ describe("buildImageRef", () => {
 });
 
 // ---------------------------------------------------------------------------
-// oras bootstrap
+// oras resolution
 // ---------------------------------------------------------------------------
 
 describe("findOrasOnPath", () => {
@@ -413,129 +378,5 @@ describe("findOrasOnPath", () => {
     } finally {
       if (original !== undefined) process.env.PATH = original;
     }
-  });
-});
-
-describe("orasAssetSuffix", () => {
-  it("maps supported platforms and architectures", () => {
-    expect(orasAssetSuffix("linux", "x64")).toBe("linux_amd64");
-    expect(orasAssetSuffix("darwin", "arm64")).toBe("darwin_arm64");
-  });
-
-  it("returns null for unsupported platforms", () => {
-    expect(orasAssetSuffix("win32", "x64")).toBeNull();
-  });
-
-  it("returns null for unsupported architectures", () => {
-    expect(orasAssetSuffix("linux", "ia32")).toBeNull();
-  });
-});
-
-describe("defaultDownloadOras", () => {
-  it("downloads and extracts the oras release", async () => {
-    mockFetch({
-      "https://github.com/oras-project/oras/releases/download/v1.2.2/oras_1.2.2_linux_amd64.tar.gz":
-        { body: "fake-archive", status: 200, ok: true },
-    });
-    using dir = makeTempDir();
-    spawnMock.mockImplementation((file, args) => {
-      if (file === "tar") {
-        const installDir = args?.at(-2);
-        if (installDir !== undefined) {
-          fs.writeFileSync(path.join(installDir, "oras"), "fake oras binary");
-        }
-      }
-      return spawnResult(0);
-    });
-
-    const bin = await defaultDownloadOras(dir.path, "linux", "x64");
-
-    expect(bin).toBe(path.join(dir.path, "oras"));
-    expect(fs.existsSync(path.join(dir.path, "oras.tar.gz"))).toBe(true);
-    expect((fs.statSync(bin).mode & 0o777) === 0o700).toBe(true);
-  });
-
-  it("throws when the download fails", async () => {
-    mockFetch({
-      "https://github.com/oras-project/oras/releases/download/v1.2.2/oras_1.2.2_linux_amd64.tar.gz":
-        { body: null, status: 404, ok: false },
-    });
-    using dir = makeTempDir();
-
-    await expect(defaultDownloadOras(dir.path, "linux", "x64")).rejects.toThrow(
-      /Failed to download oras/,
-    );
-  });
-
-  it("throws on unsupported platforms", async () => {
-    using dir = makeTempDir();
-
-    await expect(defaultDownloadOras(dir.path, "win32", "x64")).rejects.toThrow(
-      /Cannot bootstrap oras/,
-    );
-  });
-
-  it("throws a clear error when tar extraction fails", async () => {
-    mockFetch({
-      "https://github.com/oras-project/oras/releases/download/v1.2.2/oras_1.2.2_linux_amd64.tar.gz":
-        { body: "fake-archive", status: 200, ok: true },
-    });
-    using dir = makeTempDir();
-    spawnMock.mockImplementation(() => spawnResult(1, "", "tar: archive is corrupt\n"));
-
-    await expect(defaultDownloadOras(dir.path, "linux", "x64")).rejects.toThrow(
-      /Failed to extract oras[\s\S]*archive is corrupt/,
-    );
-  });
-});
-
-describe("ensureOras", () => {
-  it("returns the PATH binary without downloading", async () => {
-    using dir = makeTempDir();
-    const orasPath = path.join(dir.path, "oras");
-    fs.writeFileSync(orasPath, "binary");
-    fs.chmodSync(orasPath, 0o700);
-    vi.stubEnv("PATH", dir.path);
-    const downloadOras = vi.fn();
-
-    await expect(ensureOras({ downloadOras })).resolves.toBe(orasPath);
-    expect(downloadOras).not.toHaveBeenCalled();
-  });
-
-  it("returns a cached binary from the install directory", async () => {
-    using cache = makeTempDir();
-    const cached = path.join(cache.path, "oras");
-    fs.writeFileSync(cached, "binary");
-    fs.chmodSync(cached, 0o700);
-    vi.stubEnv("PATH", "");
-    const downloadOras = vi.fn();
-
-    await expect(ensureOras({ downloadOras }, cache.path)).resolves.toBe(cached);
-    expect(downloadOras).not.toHaveBeenCalled();
-  });
-
-  it("downloads into the install directory when nothing is cached", async () => {
-    using cache = makeTempDir();
-    vi.stubEnv("PATH", "");
-    const downloadOras = vi.fn(async (installDir: string) => path.join(installDir, "oras"));
-
-    await expect(ensureOras({ downloadOras }, cache.path)).resolves.toBe(
-      path.join(cache.path, "oras"),
-    );
-    expect(downloadOras).toHaveBeenCalledWith(cache.path);
-  });
-});
-
-describe("runWithDeps", () => {
-  it("bootstraps oras through the injected dependency", async () => {
-    using fixture = loadFixture(import.meta.dirname, PUSH_FIXTURE);
-    setUpPushEnv(PUSH_FIXTURE, { seedCache: false });
-    const downloadOras = vi.fn(async (installDir: string) => path.join(installDir, "oras"));
-    spawnMock.mockImplementation(() => spawnResult(0));
-
-    await runWithDeps(fixture.ctx, { downloadOras });
-
-    expect(downloadOras).toHaveBeenCalledTimes(1);
-    expect(spawnMock).toHaveBeenCalledTimes(1);
   });
 });

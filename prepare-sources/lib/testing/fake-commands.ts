@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import type { SpawnSyncOptions, SpawnSyncReturns } from "node:child_process";
 import { isRecord } from "../misc-utils.ts";
@@ -84,14 +83,6 @@ function envString(env: NodeJS.ProcessEnv, key: string): string {
 /** Replace workspace-absolute paths with a stable placeholder. */
 function normalizeEnvValue(workspacePath: string, value: string): string {
   return value.split(workspacePath).join("<workspace>");
-}
-
-/**
- * Replace the paths known to appear in command arguments with stable
- * placeholders, so `expected-commands.json` stays machine-independent.
- */
-function normalizeArgValue(value: string): string {
-  return value.split(os.tmpdir()).join("<tmp>");
 }
 
 /**
@@ -238,20 +229,6 @@ function fakeOras(setup: FakeCommandSetup): FakeOutcome {
     : { status: 0, stdout: "", stderr: "" };
 }
 
-/**
- * Fake `tar` extraction of the oras release: extract the binary into the
- * requested install directory (a real file, like the export script's
- * dist-dynamic effects, so downstream chmod/push logic keeps working).
- */
-function fakeTar(args: readonly string[]): FakeOutcome {
-  const installDir = args.at(-2);
-  /* v8 ignore next 2 -- the oras extraction always passes an install dir */
-  if (installDir !== undefined) {
-    fs.writeFileSync(path.join(installDir, "oras"), "fake oras binary");
-  }
-  return { status: 0, stdout: "", stderr: "" };
-}
-
 function fakeExportDynamic(
   setup: FakeCommandSetup,
   cwd: string,
@@ -322,7 +299,7 @@ export function createFakeSpawnSync(
     const tool = isExportScript(file) ? "export-dynamic" : path.basename(file);
     const entry: TraceEntry = {
       tool,
-      args: [...commandArgs].map(normalizeArgValue),
+      args: [...commandArgs],
       cwd: relativeCwd(setup.workspacePath, cwd),
     };
     if (isExportScript(file)) {
@@ -344,9 +321,6 @@ export function createFakeSpawnSync(
     }
     if (tool === "oras") {
       return toResult(fakeOras(setup));
-    }
-    if (tool === "tar") {
-      return toResult(fakeTar(commandArgs));
     }
     if (isExportScript(file)) {
       return toResult(fakeExportDynamic(setup, cwd, env));
