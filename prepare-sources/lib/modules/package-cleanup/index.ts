@@ -25,8 +25,16 @@ export async function run(ctx: ModuleContext): Promise<void> {
   const rootLock = path.join(root, "yarn.lock");
   if (!fs.existsSync(rootLock)) throw new Error("yarn.lock not found at workspace root");
 
+  // The Yarn dependency patch stripping below (unwrap, `@patch:` lockfile blocks and
+  // `.yarn/patches/` removal) runs for the backstage workspace only, mirroring
+  // sync-midstream.sh's backstage-only `--remove-patches`. TODO: drop it once parity
+  // with downstream is no longer required — it exists as a workaround for a Konflux /
+  // Hermeto bug (RHIDP-8489: Hermeto rejected Yarn v4 patch locators), which is fixed
+  // upstream (Hermeto 0.43.0) and rolled out to Konflux build images since early 2026.
+  // `isBackstage` also extends the infrastructure deletion list with `e2e-test`.
+  const isBackstage = path.basename(ctx.overlayPath) === "backstage";
   const targets = new Set(["app", "app-next", "app-legacy", "backend"]);
-  if (path.basename(ctx.overlayPath) === "backstage") targets.add("e2e-test");
+  if (isBackstage) targets.add("e2e-test");
   const missingPaths = new Set(
     [...targets]
       .map((name) => `packages/${name}`)
@@ -46,11 +54,7 @@ export async function run(ctx: ModuleContext): Promise<void> {
         if (targets.has(key)) {
           delete pkg[section][key];
           changed = true;
-        } else if (
-          section === "resolutions" &&
-          typeof value === "string" &&
-          value.startsWith("patch:")
-        ) {
+        } else if (isBackstage && typeof value === "string" && value.startsWith("patch:")) {
           pkg[section][key] = unpatch(key, value);
           changed = true;
         }
@@ -83,7 +87,7 @@ export async function run(ctx: ModuleContext): Promise<void> {
         const descriptor = structUtils.parseDescriptor(part, true);
         return (
           targets.has(structUtils.stringifyIdent(descriptor)) ||
-          descriptor.range.startsWith("patch:")
+          (isBackstage && descriptor.range.startsWith("patch:"))
         );
       });
       if (remove) {
@@ -93,6 +97,8 @@ export async function run(ctx: ModuleContext): Promise<void> {
     }
     if (changed) fs.writeFileSync(file, stringifySyml(lock));
   }
-  fs.rmSync(path.join(root, ".yarn/patches"), { recursive: true, force: true });
-  ctx.log("cleaned infrastructure references and Yarn dependency patches");
+  if (isBackstage) {
+    fs.rmSync(path.join(root, ".yarn/patches"), { recursive: true, force: true });
+  }
+  ctx.log(`cleaned infrastructure references${isBackstage ? " and Yarn dependency patches" : ""}`);
 }

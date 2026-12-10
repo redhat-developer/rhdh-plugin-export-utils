@@ -7,8 +7,8 @@
     "app-client": "^2.0.0"
   },
   "resolutions": {
-    "http-client": "npm:@vendor/client@~2.0.0",
-    "@vendor/client": "npm:^2.0.0",
+    "http-client": "patch:@vendor/client@npm%3A~2.0.0#./client.patch",
+    "@vendor/client": "patch:@vendor/client@npm%3A%5E2.0.0#./client.patch",
     "unpatched": "npm:1.0.0"
   }
 }
