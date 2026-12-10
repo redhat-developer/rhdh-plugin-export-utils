@@ -60,6 +60,12 @@ on:
         required: false
         default: false
 
+      lock-drift-only:
+        description: Only create pointer PRs for workspaces whose selection comes from the dependency-lock drift fallback (lock-only fixes such as security bumps that publish no version). Suppresses PRs for plain version advances — for unattended scheduled runs on release branches, where version updates stay a deliberate manual dispatch.
+        type: boolean
+        required: false
+        default: false
+
 jobs:
  
   prepare:
@@ -1109,6 +1115,7 @@ jobs:
         env:
           INPUT_WORKSPACE: ${{ steps.get-workspace-json.outputs.workspace }}
           INPUT_OVERLAY_REPO: ${{ inputs.overlay-repo }}
+          LOCK_DRIFT_ONLY: ${{ inputs.lock-drift-only }}
         run: |
           if [[ "${{ inputs.debug }}" == "true" ]]
           then
@@ -1247,6 +1254,8 @@ jobs:
           wsName=$(echo "${INPUT_WORKSPACE}" | jq -r '.workspace // empty')
           wsBranch=$(echo "${INPUT_WORKSPACE}" | jq -r '.branch // empty')
           wsFlat=$(echo "${INPUT_WORKSPACE}" | jq -r '.flat // "false"')
+          pinnedRef=""
+          lockDriftSelected="false"
           if [[ -n "${wsName}" && -n "${wsBranch}" && -n "${repository}" ]]; then
             sourceJsonContent=$(curl -fs \
               "https://raw.githubusercontent.com/${INPUT_OVERLAY_REPO}/${wsBranch}/workspaces/${wsName}/source.json" 2>/dev/null || true)
@@ -1280,12 +1289,27 @@ jobs:
                   newBs=$(curl -fs "https://raw.githubusercontent.com/${repository}/${branchTip}/${bsPath}" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
                   if [[ -z "${oldBs}" || -z "${newBs}" || "${oldBs}" == "${newBs}" ]]; then
                     workspaceCommit="${branchTip}"
+                    lockDriftSelected="true"
                     echo "::notice title=Dependency-lock drift::Workspace ${wsName}: selecting branch tip ${branchTip:0:10} (baseline ${baselineRef:0:10}) because the dependency lock changed without a backstage version move. Diff: https://github.com/${repository}/compare/${baselineRef}...${branchTip}"
                   else
                     echo "::warning title=Dependency-lock drift ignored::Workspace ${wsName}: lock changed but backstage moved (${oldBs} -> ${newBs}); left to compatibility-checked discovery."
                   fi
                 fi
               fi
+            fi
+          fi
+
+          # In lock-drift-only mode (unattended scheduled runs on release
+          # branches), resets a version-keyed selection to the current pin
+          # so create-pr-if-necessary sees sourceEqual and creates no PR:
+          # only drift-driven selections produce a PR. When the pin cannot
+          # be read, warn and leave the selection untouched.
+          if [[ "${LOCK_DRIFT_ONLY}" == "true" && "${lockDriftSelected}" != "true" ]]; then
+            if [[ -n "${pinnedRef}" ]]; then
+              workspaceCommit="${pinnedRef}"
+              echo "lock-drift-only: no dependency-lock drift for ${wsName}; suppressing the version-keyed selection."
+            else
+              echo "::warning title=lock-drift-only::Workspace ${wsName}: current pin unknown; leaving the version-keyed selection untouched."
             fi
           fi
 
