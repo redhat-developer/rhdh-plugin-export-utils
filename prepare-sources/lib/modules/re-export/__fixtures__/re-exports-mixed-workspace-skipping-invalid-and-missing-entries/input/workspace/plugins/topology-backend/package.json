@@ -1,0 +1,13 @@
+{
+  "name": "@fixtures/topology-backend",
+  "version": "1.4.2",
+  "backstage": {
+    "role": "backend-plugin"
+  },
+  "dependencies": {
+    "@fixtures/helper-lib": "workspace:^",
+    "@fixtures/other-lib": "workspace:^",
+    "@fixtures/not-a-package": "workspace:^",
+    "left-pad": "^1.0.0"
+  }
+}

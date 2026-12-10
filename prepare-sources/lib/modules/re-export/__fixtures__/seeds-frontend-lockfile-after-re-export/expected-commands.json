@@ -1,0 +1,84 @@
+[
+  {
+    "tool": "yarn",
+    "args": [
+      "install",
+      "--immutable"
+    ],
+    "cwd": "."
+  },
+  {
+    "tool": "yarn",
+    "args": [
+      "workspaces",
+      "focus",
+      "re-export-fixture",
+      "@fixtures/topology-frontend"
+    ],
+    "cwd": "."
+  },
+  {
+    "tool": "yarn",
+    "args": [
+      "workspaces",
+      "list",
+      "--json"
+    ],
+    "cwd": "."
+  },
+  {
+    "tool": "yarn",
+    "args": [
+      "tsc",
+      "-p",
+      "tsconfig.export.json"
+    ],
+    "cwd": "."
+  },
+  {
+    "tool": "export-dynamic",
+    "args": [],
+    "cwd": ".",
+    "env": {
+      "INPUTS_IMAGE_REPOSITORY_PREFIX": "localhost/rhdh",
+      "INPUTS_IMAGE_TAG_PREFIX": "",
+      "INPUTS_PUSH_CONTAINER_IMAGE": "false",
+      "INPUTS_CONTAINER_BUILD_TOOL": "podman",
+      "INPUTS_SCALPRUM_CONFIG_FILE_NAME": "scalprum-config.json",
+      "INPUTS_APP_CONFIG_FILE_NAME": "app-config.dynamic.yaml",
+      "INPUTS_SOURCE_OVERLAY_FOLDER_NAME": "overlay",
+      "INPUTS_SOURCE_PATCH_FILE_NAME": "patch",
+      "INPUTS_DESTINATION": "",
+      "INPUTS_LAST_PUBLISH_COMMIT": "",
+      "INPUTS_CLI_CALLER": "<workspace>/node_modules/.bin/rhdh-cli",
+      "INPUTS_CLI_VERSION": "",
+      "INPUTS_CLI_PACKAGE": "",
+      "INPUTS_PLUGINS_FILE_CONTENT": "plugins/topology-frontend:\n"
+    }
+  },
+  {
+    "tool": "yarn",
+    "args": [
+      "install",
+      "--no-immutable"
+    ],
+    "cwd": "plugins/topology-frontend/dist-dynamic"
+  },
+  {
+    "tool": "skopeo",
+    "args": [
+      "inspect",
+      "--raw",
+      "containers-storage:localhost/rhdh/fixtures-topology-frontend:2.0.1"
+    ],
+    "cwd": "."
+  },
+  {
+    "tool": "podman",
+    "args": [
+      "rmi",
+      "localhost/rhdh/fixtures-topology-frontend:2.0.1"
+    ],
+    "cwd": "."
+  }
+]

@@ -1,0 +1,20 @@
+[
+  {
+    "tool": "yarn",
+    "args": [
+      "install",
+      "--immutable"
+    ],
+    "cwd": "."
+  },
+  {
+    "tool": "yarn",
+    "args": [
+      "workspaces",
+      "focus",
+      "re-export-fixture",
+      "@fixtures/topology-backend"
+    ],
+    "cwd": "."
+  }
+]

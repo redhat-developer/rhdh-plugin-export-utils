@@ -9,6 +9,7 @@ import { run as fileCleanup } from "./modules/file-cleanup/index.ts";
 import { run as protocolResolution } from "./modules/protocol-resolution/index.ts";
 import { run as build } from "./modules/build/index.ts";
 import { run as packageCleanup } from "./modules/package-cleanup/index.ts";
+import { run as reExport } from "./modules/re-export/index.ts";
 
 function notImplemented(ctx: ModuleContext): Promise<void> {
   ctx.log("not yet implemented");
@@ -27,7 +28,7 @@ export const MODULES: readonly PipelineModule[] = [
   { name: "hermetic-prep", run: hermeticPrep },
   { name: "inject-build-tools", run: injectBuildTools },
   { name: "build", run: build },
-  { name: "re-export", run: notImplemented },
+  { name: "re-export", run: reExport },
   { name: "validate", run: notImplemented },
   { name: "construct-artifact", run: notImplemented },
 ];

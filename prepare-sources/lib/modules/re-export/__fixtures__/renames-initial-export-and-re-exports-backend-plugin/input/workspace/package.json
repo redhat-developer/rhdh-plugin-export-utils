@@ -1,0 +1,9 @@
+{
+  "name": "re-export-fixture",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "plugins/*",
+    "packages/*"
+  ]
+}

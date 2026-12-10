@@ -1,2 +1,4 @@
 node_modules/
 coverage/
+!**/__fixtures__/**/node_modules/
+!**/__fixtures__/**/node_modules/**
