@@ -5,7 +5,7 @@ import path from "node:path";
 import { isRecord } from "../../misc-utils.ts";
 import type { ModuleContext } from "../../pipeline.ts";
 import { buildArtifactTree } from "./artifact-tree.ts";
-import { buildImageRef, ensureOras, type OrasDeps } from "./oras.ts";
+import { buildImageRef, ensureOras } from "./oras.ts";
 
 /** Registry repository to push to, e.g. `quay.io/rhdh/prepared-sources`. */
 const REGISTRY_ENV = "PREPARED_SOURCES_REGISTRY";
@@ -21,9 +21,6 @@ const AUTH_FILE_ENV = "REGISTRY_AUTH_FILE";
 
 /** Per-plugin dynamic-packages annotations, written earlier in the pipeline. */
 const PLUGIN_ANNOTATIONS_FILE = path.join(".source-prep", "plugin-annotations.json");
-
-/** Injectable dependencies (oras bootstrap); tests use these to avoid network access. */
-export type ConstructArtifactDeps = OrasDeps;
 
 /** Read `.source-prep/plugin-annotations.json`: plugin name → annotation value. */
 export function readPluginAnnotations(
@@ -136,11 +133,6 @@ function buildPushArgs(options: {
  * warning (the staged content is still validated).
  */
 export async function run(ctx: ModuleContext): Promise<void> {
-  return runWithDeps(ctx, {});
-}
-
-/** Testable entry point with injectable oras bootstrap. */
-export async function runWithDeps(ctx: ModuleContext, deps: ConstructArtifactDeps): Promise<void> {
   const workspaceName = path.basename(ctx.overlayPath);
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "prepared-sources-artifact."));
   try {
@@ -168,7 +160,7 @@ export async function runWithDeps(ctx: ModuleContext, deps: ConstructArtifactDep
     const overlayCommit = resolveOverlayCommit(ctx);
     const imageRef = buildImageRef(registry, branch, workspaceName);
 
-    const orasBin = await ensureOras(deps);
+    const orasBin = ensureOras();
     const args = buildPushArgs({
       imageRef,
       authFile,
@@ -179,7 +171,7 @@ export async function runWithDeps(ctx: ModuleContext, deps: ConstructArtifactDep
 
     ctx.log(`pushing ${imageRef}`);
     // prettier-ignore
-    const push = spawnSync(orasBin, args, { cwd: stageDir, encoding: "utf8" }); // NOSONAR — oras is resolved from PATH or the official release download
+    const push = spawnSync(orasBin, args, { cwd: stageDir, encoding: "utf8" }); // NOSONAR — oras is resolved from PATH
     if (push.status !== 0) {
       // `push.error` is set when oras could not be executed at all; stdout and
       // stderr are empty strings in that case.
