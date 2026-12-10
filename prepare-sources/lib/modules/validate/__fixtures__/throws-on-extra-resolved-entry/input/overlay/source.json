@@ -1,0 +1,6 @@
+{
+  "repo": "https://github.com/example/repo",
+  "repo-ref": "main",
+  "repo-flat": false,
+  "repo-backstage-version": "1.30.0"
+}
