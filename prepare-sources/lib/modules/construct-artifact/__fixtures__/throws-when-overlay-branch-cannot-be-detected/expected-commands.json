@@ -1,0 +1,7 @@
+[
+  {
+    "tool": "git",
+    "args": ["branch", "--show-current"],
+    "cwd": "<external>"
+  }
+]
