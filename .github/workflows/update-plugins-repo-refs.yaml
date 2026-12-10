@@ -1109,7 +1109,6 @@ jobs:
         env:
           INPUT_WORKSPACE: ${{ steps.get-workspace-json.outputs.workspace }}
           INPUT_OVERLAY_REPO: ${{ inputs.overlay-repo }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ "${{ inputs.debug }}" == "true" ]]
           then
@@ -1241,20 +1240,24 @@ jobs:
           # pre-fix commit. When the tip of the source branch carries a
           # changed workspace lock without a backstage version move, prefer
           # the tip over the version-keyed selection.
+          # Like the version-keyed path above, this block fetches public
+          # repository content without a token: raw.githubusercontent.com
+          # for file content and git ls-remote for branch tips.
           # ------------------------------------------------------------------
           wsName=$(echo "${INPUT_WORKSPACE}" | jq -r '.workspace // empty')
           wsBranch=$(echo "${INPUT_WORKSPACE}" | jq -r '.branch // empty')
           wsFlat=$(echo "${INPUT_WORKSPACE}" | jq -r '.flat // "false"')
           if [[ -n "${wsName}" && -n "${wsBranch}" && -n "${repository}" ]]; then
-            sourceJsonContent=$(gh api --header 'Accept: application/vnd.github.v3.raw' \
-              "repos/${INPUT_OVERLAY_REPO}/contents/workspaces/${wsName}/source.json?ref=${wsBranch}" 2>/dev/null || true)
+            sourceJsonContent=$(curl -fs \
+              "https://raw.githubusercontent.com/${INPUT_OVERLAY_REPO}/${wsBranch}/workspaces/${wsName}/source.json" 2>/dev/null || true)
             pinnedRef=$(echo "${sourceJsonContent}" | jq -r '."repo-ref" // empty' 2>/dev/null || true)
             if [[ -n "${pinnedRef}" ]]; then
-              branchTip=$(gh api "repos/${repository}/commits/${wsBranch}" --jq '.sha' 2>/dev/null || true)
+              sourceGitUrl="https://github.com/${repository}.git"
+              branchTip=$(git ls-remote "${sourceGitUrl}" "refs/heads/${wsBranch}" 2>/dev/null | awk '{print $1}')
               if [[ -z "${branchTip}" ]]; then
-                defaultBranch=$(gh api "repos/${repository}" --jq '.default_branch' 2>/dev/null || true)
+                defaultBranch=$(git ls-remote --symref "${sourceGitUrl}" HEAD 2>/dev/null | awk '/^ref: /{sub("refs/heads/","",$2); print $2; exit}')
                 if [[ -n "${defaultBranch}" ]]; then
-                  branchTip=$(gh api "repos/${repository}/commits/${defaultBranch}" --jq '.sha' 2>/dev/null || true)
+                  branchTip=$(git ls-remote "${sourceGitUrl}" "refs/heads/${defaultBranch}" 2>/dev/null | awk '{print $1}')
                 fi
               fi
               baselineRef="${workspaceCommit}"
@@ -1266,19 +1269,15 @@ jobs:
                 if [[ "${wsFlat}" == "true" ]]; then
                   lockPath="yarn.lock"
                 fi
-                oldLock=$(gh api --header 'Accept: application/vnd.github.raw' \
-                  "repos/${repository}/contents/${lockPath}?ref=${baselineRef}" 2>/dev/null || true)
-                newLock=$(gh api --header 'Accept: application/vnd.github.raw' \
-                  "repos/${repository}/contents/${lockPath}?ref=${branchTip}" 2>/dev/null || true)
+                oldLock=$(curl -fs "https://raw.githubusercontent.com/${repository}/${baselineRef}/${lockPath}" 2>/dev/null || true)
+                newLock=$(curl -fs "https://raw.githubusercontent.com/${repository}/${branchTip}/${lockPath}" 2>/dev/null || true)
                 if [[ -n "${oldLock}" && -n "${newLock}" && "${oldLock}" != "${newLock}" ]]; then
                   bsPath="workspaces/${wsName}/backstage.json"
                   if [[ "${wsFlat}" == "true" ]]; then
                     bsPath="backstage.json"
                   fi
-                  oldBs=$(gh api --header 'Accept: application/vnd.github.raw' \
-                    "repos/${repository}/contents/${bsPath}?ref=${baselineRef}" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
-                  newBs=$(gh api --header 'Accept: application/vnd.github.raw' \
-                    "repos/${repository}/contents/${bsPath}?ref=${branchTip}" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+                  oldBs=$(curl -fs "https://raw.githubusercontent.com/${repository}/${baselineRef}/${bsPath}" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+                  newBs=$(curl -fs "https://raw.githubusercontent.com/${repository}/${branchTip}/${bsPath}" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
                   if [[ -z "${oldBs}" || -z "${newBs}" || "${oldBs}" == "${newBs}" ]]; then
                     workspaceCommit="${branchTip}"
                     echo "::notice title=Dependency-lock drift::Workspace ${wsName}: selecting branch tip ${branchTip:0:10} (baseline ${baselineRef:0:10}) because the dependency lock changed without a backstage version move. Diff: https://github.com/${repository}/compare/${baselineRef}...${branchTip}"
