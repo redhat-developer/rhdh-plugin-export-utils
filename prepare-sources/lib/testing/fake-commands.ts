@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { SpawnSyncOptions, SpawnSyncReturns } from "node:child_process";
 import { isRecord } from "../misc-utils.ts";
@@ -17,6 +18,10 @@ export interface FakeCommandsConfig {
   noSkopeo?: boolean;
   /** Fake `yarn` appends to `yarn.lock` on `workspaces focus`. */
   mutateLockfileOnFocus?: boolean;
+  /** Fake `git branch --show-current` prints this (default: detached checkout). */
+  gitBranch?: string;
+  /** Fake `oras` exits non-zero. */
+  failOras?: boolean;
 }
 
 /** One recorded external command invocation, in fixture-assertable form. */
@@ -81,9 +86,23 @@ function normalizeEnvValue(workspacePath: string, value: string): string {
   return value.split(workspacePath).join("<workspace>");
 }
 
+/**
+ * Replace the paths known to appear in command arguments with stable
+ * placeholders, so `expected-commands.json` stays machine-independent.
+ */
+function normalizeArgValue(value: string): string {
+  return value.split(os.tmpdir()).join("<tmp>");
+}
+
+/**
+ * Record a working directory relative to the workspace root; directories
+ * outside it (temp staging dirs, other checkouts) become `<external>`.
+ */
 function relativeCwd(workspacePath: string, cwd: string): string {
   const rel = path.relative(workspacePath, cwd);
-  return rel === "" ? "." : rel.split(path.sep).join("/");
+  if (rel === "") return ".";
+  if (rel.startsWith("..")) return "<external>";
+  return rel.split(path.sep).join("/");
 }
 
 function toResult(outcome: FakeOutcome): SpawnSyncReturns<string> {
@@ -203,6 +222,36 @@ function fakePodman(setup: FakeCommandSetup): FakeOutcome {
   return { status: setup.commands.failPodman === true ? 1 : 0, stdout: "", stderr: "" };
 }
 
+/** Commit printed by `fakeGit` for `rev-parse HEAD` (fixed, fixture-stable). */
+const FAKE_GIT_COMMIT = "0000000000000000000000000000000000000000";
+
+function fakeGit(setup: FakeCommandSetup, args: readonly string[]): FakeOutcome {
+  if (args[0] === "branch") {
+    return { status: 0, stdout: setup.commands.gitBranch ?? "", stderr: "" };
+  }
+  return { status: 0, stdout: `${FAKE_GIT_COMMIT}\n`, stderr: "" };
+}
+
+function fakeOras(setup: FakeCommandSetup): FakeOutcome {
+  return setup.commands.failOras === true
+    ? { status: 17, stdout: "", stderr: "fake oras push failure\n" }
+    : { status: 0, stdout: "", stderr: "" };
+}
+
+/**
+ * Fake `tar` extraction of the oras release: extract the binary into the
+ * requested install directory (a real file, like the export script's
+ * dist-dynamic effects, so downstream chmod/push logic keeps working).
+ */
+function fakeTar(args: readonly string[]): FakeOutcome {
+  const installDir = args.at(-2);
+  /* v8 ignore next 2 -- the oras extraction always passes an install dir */
+  if (installDir !== undefined) {
+    fs.writeFileSync(path.join(installDir, "oras"), "fake oras binary");
+  }
+  return { status: 0, stdout: "", stderr: "" };
+}
+
 function fakeExportDynamic(
   setup: FakeCommandSetup,
   cwd: string,
@@ -270,9 +319,10 @@ export function createFakeSpawnSync(
       });
     }
 
+    const tool = isExportScript(file) ? "export-dynamic" : path.basename(file);
     const entry: TraceEntry = {
-      tool: isExportScript(file) ? "export-dynamic" : path.basename(file),
-      args: [...commandArgs],
+      tool,
+      args: [...commandArgs].map(normalizeArgValue),
       cwd: relativeCwd(setup.workspacePath, cwd),
     };
     if (isExportScript(file)) {
@@ -280,14 +330,23 @@ export function createFakeSpawnSync(
     }
     setup.trace.push(entry);
 
-    if (file === "yarn") {
+    if (tool === "yarn") {
       return toResult(fakeYarn(setup, cwd, commandArgs));
     }
-    if (file === "skopeo") {
+    if (tool === "skopeo") {
       return toResult(fakeSkopeo(setup, commandArgs));
     }
-    if (file === "podman") {
+    if (tool === "podman") {
       return toResult(fakePodman(setup));
+    }
+    if (tool === "git") {
+      return toResult(fakeGit(setup, commandArgs));
+    }
+    if (tool === "oras") {
+      return toResult(fakeOras(setup));
+    }
+    if (tool === "tar") {
+      return toResult(fakeTar(commandArgs));
     }
     if (isExportScript(file)) {
       return toResult(fakeExportDynamic(setup, cwd, env));

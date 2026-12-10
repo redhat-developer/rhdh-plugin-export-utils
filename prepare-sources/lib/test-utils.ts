@@ -412,6 +412,8 @@ export function setUpCommandHarness(fixture: ModuleFixture, fixtureDir?: string)
     ...(raw.failPodman === true ? { failPodman: true } : {}),
     ...(raw.noSkopeo === true ? { noSkopeo: true } : {}),
     ...(raw.mutateLockfileOnFocus === true ? { mutateLockfileOnFocus: true } : {}),
+    ...(typeof raw.gitBranch === "string" ? { gitBranch: raw.gitBranch } : {}),
+    ...(raw.failOras === true ? { failOras: true } : {}),
   };
   const trace: TraceEntry[] = [];
 

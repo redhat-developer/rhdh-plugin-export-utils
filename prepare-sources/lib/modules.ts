@@ -10,6 +10,7 @@ import { run as protocolResolution } from "./modules/protocol-resolution/index.t
 import { run as build } from "./modules/build/index.ts";
 import { run as packageCleanup } from "./modules/package-cleanup/index.ts";
 import { run as reExport } from "./modules/re-export/index.ts";
+import { run as constructArtifact } from "./modules/construct-artifact/index.ts";
 
 function notImplemented(ctx: ModuleContext): Promise<void> {
   ctx.log("not yet implemented");
@@ -30,5 +31,5 @@ export const MODULES: readonly PipelineModule[] = [
   { name: "build", run: build },
   { name: "re-export", run: reExport },
   { name: "validate", run: notImplemented },
-  { name: "construct-artifact", run: notImplemented },
+  { name: "construct-artifact", run: constructArtifact },
 ];

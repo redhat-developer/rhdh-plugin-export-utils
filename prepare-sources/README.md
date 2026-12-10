@@ -37,7 +37,7 @@ node lib/cli.ts \
 | 10  | `build`                   | Install dependencies, compile TypeScript, and run `yarn build:all`             | Implemented     |
 | 11  | `re-export`               | Re-export plugins, seed frontend lockfiles, extract OCI annotations            | Implemented     |
 | 12  | `validate`                | Compare initial-export vs. re-export to detect dependency drift                | Not implemented |
-| 13  | `construct-artifact`      | Bundle the validated workspace into an OCI artifact with annotations           | Not implemented |
+| 13  | `construct-artifact`      | Bundle the validated workspace into an OCI artifact with annotations           | Implemented     |
 
 Each module performs an isolated transformation on the workspace directory in sequence. The only shared context (`ModuleContext`) carries the workspace path, overlay path, parsed `source.json`, and a name-prefixed logger. This makes each module independently testable and executable with fixture directories.
 

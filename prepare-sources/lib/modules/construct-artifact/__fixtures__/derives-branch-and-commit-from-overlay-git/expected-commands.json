@@ -1,0 +1,28 @@
+[
+  {
+    "tool": "git",
+    "args": ["branch", "--show-current"],
+    "cwd": "<external>"
+  },
+  {
+    "tool": "git",
+    "args": ["rev-parse", "HEAD"],
+    "cwd": "<external>"
+  },
+  {
+    "tool": "oras",
+    "args": [
+      "push",
+      "quay.io/rhdh/prepared-sources:feature-workspaces--my-workspace",
+      "--annotation",
+      "org.rhdh.overlay-commit=0000000000000000000000000000000000000000",
+      "--annotation",
+      "org.rhdh.source-ref=v1.0.0",
+      "--annotation",
+      "io.backstage.dynamic-packages.foo=YmFzZTY0LWFubm90YXRpb24=",
+      "workspaces/",
+      "overlay-repo/"
+    ],
+    "cwd": "<external>"
+  }
+]
