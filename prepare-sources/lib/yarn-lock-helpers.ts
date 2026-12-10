@@ -29,6 +29,7 @@ export type LockfileEntry = {
   dependenciesMeta?: Record<string, Record<string, string>>;
   peerDependenciesMeta?: Record<string, Record<string, string>>;
   bin?: Record<string, string>;
+  checksum?: string;
   devDependencies?: Record<string, string>;
   languageName?: string;
   linkType?: string;

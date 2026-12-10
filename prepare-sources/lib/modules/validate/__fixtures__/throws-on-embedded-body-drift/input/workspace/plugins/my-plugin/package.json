@@ -1,0 +1,11 @@
+{
+  "name": "@example/plugin",
+  "version": "1.0.0",
+  "main": "src/index.ts",
+  "backstage": {
+    "role": "backend-plugin"
+  },
+  "dependencies": {
+    "@example/lib": "^1.0.0"
+  }
+}
