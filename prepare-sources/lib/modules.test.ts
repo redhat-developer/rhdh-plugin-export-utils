@@ -22,7 +22,7 @@ describe("MODULES", () => {
   });
 
   it("logs from notImplemented stub modules", async () => {
-    const stub = MODULES.find((m) => m.name === "build");
+    const stub = MODULES.find((m) => m.name === "construct-artifact");
     assert.isDefined(stub);
 
     const log = vi.fn();
