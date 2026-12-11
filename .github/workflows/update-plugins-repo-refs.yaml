@@ -1265,8 +1265,6 @@ jobs:
       # drift-driven PRs.
       - name: Resolve lock drift
         id: resolve-lock-drift
-        # TEST-ONLY pin: validate against the fork branch; upstream uses
-        # redhat-developer/rhdh-plugin-export-utils/lock-drift@main
         uses: redhat-developer/rhdh-plugin-export-utils/lock-drift@main
         with:
           workspace-json: ${{ steps.get-workspace-json.outputs.workspace }}
@@ -1280,13 +1278,23 @@ jobs:
         env:
           INPUT_WORKSPACE: ${{ steps.get-workspace-json.outputs.workspace }}
           INPUT_COMMIT_ID: ${{ steps.resolve-lock-drift.outputs.workspace-commit }}
+          INPUT_DRIFT_BACKSTAGE: ${{ steps.resolve-lock-drift.outputs.drift-backstage-version }}
+          INPUT_DRIFT_SELECTED: ${{ steps.resolve-lock-drift.outputs.drift-selected }}
         with:
           script: |
             const workspaceJson = core.getInput('workspace');
             const workspace = JSON.parse(workspaceJson);
             core.setOutput('overlay-repo-branch-name', workspace.branch);
             core.setOutput('target-pr-branch-name', 'workspaces/${{ matrix.workspace }}');
-            core.setOutput('backstage-version', workspace.backstageVersion);
+            // When the lock-drift resolver selected the commit, the
+            // backstage version (and thus the PR metadata and the
+            // source.json repo-backstage-version) must describe the
+            // drift commit — NOT the version-keyed candidate, which
+            // may point at a main-lineage npm version with a
+            // completely different backstage line.
+            const driftBs = core.getInput('drift_backstage');
+            const driftSelected = core.getInput('drift_selected') === 'true';
+            core.setOutput('backstage-version', driftSelected && driftBs ? driftBs : workspace.backstageVersion);
             core.setOutput('match-type', workspace.matchType);
             core.setOutput('workspace-name', workspace.workspace);
             core.setOutput('workspace-commit', core.getInput('commit_id'));

@@ -1,5 +1,5 @@
 /**
- * resolve-lock-drift.js
+ * lock-drift/resolve-lock-drift.js
  *
  * Lock-drift fallback for the update-plugins-repo-refs discovery.
  *
@@ -9,19 +9,20 @@
  * candidate set and the workspace pointer stays pinned to a pre-fix
  * commit. This module selects the LAST COMMIT THAT TOUCHED THE
  * WORKSPACE'S OWN yarn.lock — the minimal, surgical pointer move —
- * instead of the shared branch tip.
+ * and outputs the backstage version read at that commit so the PR
+ * metadata describes the drift commit, not the version-keyed
+ * candidate.
  *
  * Zero runtime dependencies (Node >= 18). All repository access is
  * unauthenticated and read-only.
  */
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { annotate, fetchText, git, safeRepoId, safeGitRef, RAW } from './shared.js';
 
-const PROBE_DEPTH = 500;
+const PROBE_DEPTH = 1000;
 
 /**
  * Resolve the probe branch: the same-named branch in the source
@@ -47,27 +48,52 @@ function resolveProbeBranch(sourceUrl, namedBranch) {
 /**
  * Find the last commit that touched lockPath on probeBranch, using a
  * blobless shallow clone (--full-history so merge-carried changes are
- * not missed). A candidate that is an ancestor of the baseline is
- * never proposed (anti-downgrade guard).
+ * not missed). A candidate that is an ancestor of the pin is never
+ * proposed (anti-downgrade guard).
  *
  * Returns the commit SHA, or null.
  */
-function findLastLockCommit(sourceUrl, probeBranch, lockPath, baselineRef) {
+function findLastLockCommit(sourceUrl, probeBranch, lockPath, pinnedRef, wsName) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lock-drift-'));
   try {
     git(['clone', '--quiet', '--filter=blob:none', '--no-checkout',
       '--single-branch', '--branch', probeBranch, `--depth=${PROBE_DEPTH}`,
       sourceUrl, dir]);
     const commit = git(['log', '--full-history', '--format=%H', '-1', '--', lockPath], dir);
-    if (!commit || commit === baselineRef) {
+    if (!commit) {
+      annotate('warning', 'Dependency-lock drift probe failed',
+        `${wsName}: no commit touching ${lockPath} found on ${probeBranch} within depth ${PROBE_DEPTH}`);
       return null;
     }
-    try {
-      execFileSync('git', ['merge-base', '--is-ancestor', commit, baselineRef], { cwd: dir }); // NOSONAR
-      return null; // ancestor of the baseline: nothing newer to take
-    } catch {
-      return commit;
+    if (commit === pinnedRef) {
+      return null;
     }
+    // Verify the pinned ref is visible in the probe. If not, the depth
+    // may not reach back far enough and the anti-downgrade check below
+    // could produce a false positive.
+    let pinVisible = false;
+    try {
+      git(['cat-file', '-e', `${pinnedRef}^{commit}`], dir);
+      pinVisible = true;
+    } catch {
+      pinVisible = false;
+    }
+    if (!pinVisible) {
+      annotate('warning', 'Dependency-lock drift probe incomplete',
+        `${wsName}: the pinned ref ${pinnedRef.slice(0, 10)} is not reachable within the probe depth ` +
+        `(the anti-downgrade guard may be inaccurate); proceeding but confidence is reduced.`);
+    }
+    try {
+      // Exit code 0: the lock-touch commit is an ancestor of the pin —
+      // the pin already contains its lock state. Nothing newer to take.
+      if (pinVisible) {
+        git(['merge-base', '--is-ancestor', commit, pinnedRef], dir);
+        return null;
+      }
+    } catch {
+      // Not an ancestor: the candidate is genuinely more recent.
+    }
+    return commit;
   } catch {
     return null;
   } finally {
@@ -81,38 +107,33 @@ function backstageLine(version) {
 }
 
 /**
- * Gate 1: the lock content must actually differ between the baseline
- * and the candidate (byte comparison — a revert pair must not
- * produce a no-op refresh).
+ * Read the workspace YAML lock at a specific ref. Returns null on
+ * any failure.
  */
-async function lockChanged(repository, baselineRef, candidateRef, lockPath) {
-  const oldLock = await fetchText(`${RAW}/${repository}/${baselineRef}/${lockPath}`);
-  const newLock = await fetchText(`${RAW}/${repository}/${candidateRef}/${lockPath}`);
-  return oldLock !== null && newLock !== null && oldLock !== newLock;
+async function lockAtRef(repository, ref, lockPath) {
+  return fetchText(`${RAW}/${repository}/${ref}/${lockPath}`);
 }
 
 /**
- * Gate 2: the candidate must be on the same backstage major.minor
- * line as the branch target. The pin's own label is not trusted
- * (it can be a stale main-lineage label on a release branch).
+ * Read the backstage.json version at a specific ref. Returns '' on
+ * any failure.
  */
-async function sameBackstageLine(repository, candidateRef, bsPath, targetVersion) {
-  const bsText = await fetchText(`${RAW}/${repository}/${candidateRef}/${bsPath}`);
-  let candidateVersion = '';
-  if (bsText) {
-    try {
-      candidateVersion = JSON.parse(bsText).version || '';
-    } catch {
-      candidateVersion = '';
-    }
+async function backstageAtRef(repository, ref, bsPath) {
+  const text = await fetchText(`${RAW}/${repository}/${ref}/${bsPath}`);
+  if (!text) {
+    return '';
   }
-  if (!candidateVersion || !targetVersion) {
-    return true; // unknown: allow (conservative permissive)
+  try {
+    return JSON.parse(text).version || '';
+  } catch {
+    return '';
   }
-  return backstageLine(candidateVersion) === backstageLine(targetVersion);
 }
 
-/** Resolve the pointer for a single workspace. */
+/** Resolve the pointer for a single workspace. Returns the commit,
+ * the drift flag, the backstage version read at the selected commit
+ * (when drift fired), and the pinned ref (so the entry point does
+ * not need to re-fetch it). */
 async function resolveWorkspace(workspace, selectedCommit, overlayRepo, lockDriftOnly) {
   const wsName = workspace.workspace;
   const repository = safeRepoId(workspace.repo);
@@ -120,8 +141,9 @@ async function resolveWorkspace(workspace, selectedCommit, overlayRepo, lockDrif
   const flat = workspace.flat === true || workspace.flat === 'true';
   const targetBs = workspace.targetBackstageVersion || '';
 
-  if (!wsName || !repository || !wsBranch || !safeGitRef(wsBranch)) {
-    return { commit: selectedCommit, driftSelected: false };
+  if (!wsName || !repository || !wsBranch) {
+    return { commit: selectedCommit, driftSelected: false, driftBackstage: '',
+                 pinnedRef: null };
   }
 
   const lockPath = flat ? 'yarn.lock' : `workspaces/${wsName}/yarn.lock`;
@@ -131,45 +153,67 @@ async function resolveWorkspace(workspace, selectedCommit, overlayRepo, lockDrif
   const pinText = await fetchText(`${RAW}/${overlayRepo}/${wsBranch}/workspaces/${wsName}/source.json`);
   if (!pinText) {
     annotate('warning', 'lock-drift', `${wsName}: cannot read source.json; leaving selection untouched.`);
-    return { commit: selectedCommit, driftSelected: false };
+    return { commit: selectedCommit, driftSelected: false, driftBackstage: '',
+                 pinnedRef: null };
   }
   const pinnedRef = safeGitRef(JSON.parse(pinText)['repo-ref'] || '');
   if (!pinnedRef) {
-    return { commit: selectedCommit, driftSelected: false };
+    return { commit: selectedCommit, driftSelected: false, driftBackstage: '',
+                 pinnedRef: null };
   }
 
-  const baselineRef = selectedCommit || pinnedRef;
+  // The drift baseline is ALWAYS the pinned ref — what the overlay
+  // actually ships today. The version-keyed selection may point at a
+  // main-lineage npm gitHead that has nothing to do with the release
+  // branch's lock state; using it as the baseline produced PRs with
+  // main-lineage metadata applied to release-branch commits.
   const probeBranch = resolveProbeBranch(sourceUrl, wsBranch);
   const lockCommit = probeBranch
-    ? findLastLockCommit(sourceUrl, probeBranch, lockPath, baselineRef)
+    ? findLastLockCommit(sourceUrl, probeBranch, lockPath, pinnedRef, wsName)
     : null;
 
   if (!lockCommit) {
-    return { commit: baselineRef, driftSelected: false };
+    return { commit: selectedCommit, driftSelected: false, driftBackstage: '',
+                 pinnedRef };
   }
 
-  if (!await lockChanged(repository, baselineRef, lockCommit, lockPath)) {
-    return { commit: baselineRef, driftSelected: false };
+  const pinLock = await lockAtRef(repository, pinnedRef, lockPath);
+  const candidateLock = await lockAtRef(repository, lockCommit, lockPath);
+  if (pinLock === null || candidateLock === null || pinLock === candidateLock) {
+    return { commit: selectedCommit, driftSelected: false, driftBackstage: '',
+                 pinnedRef };
   }
 
-  if (!await sameBackstageLine(repository, lockCommit, bsPath, targetBs)) {
+  const candidateBs = await backstageAtRef(repository, lockCommit, bsPath);
+  if (candidateBs && targetBs && backstageLine(candidateBs) !== backstageLine(targetBs)) {
     annotate('warning', 'Dependency-lock drift ignored',
-      `${wsName}: the lock-changing commit is on a newer backstage line than the branch target; left to compatibility-checked discovery.`);
-    return { commit: baselineRef, driftSelected: false };
+      `${wsName}: the lock-changing commit is on a newer backstage line ` +
+      `(${candidateBs}) than the branch target (${targetBs}); left to compatibility-checked discovery.`);
+    return { commit: selectedCommit, driftSelected: false, driftBackstage: '',
+                 pinnedRef };
   }
 
   annotate('notice', 'Dependency-lock drift',
-    `${wsName}: selecting the last lock-changing commit ${lockCommit.slice(0, 10)} (baseline ${baselineRef.slice(0, 10)}); the workspace lock changed without a backstage line move. Diff: https://github.com/${repository}/compare/${baselineRef}...${lockCommit}`);
+    `${wsName}: selecting the last lock-changing commit ${lockCommit.slice(0, 10)} ` +
+    `(pin ${pinnedRef.slice(0, 10)}); the workspace lock changed without a backstage line move ` +
+    `(candidate ${candidateBs || '?'}, target ${targetBs || '?'}). ` +
+    `Diff: https://github.com/${repository}/compare/${pinnedRef}...${lockCommit}`);
 
-  return { commit: lockCommit, driftSelected: true };
+  return { commit: lockCommit, driftSelected: true,
+               driftBackstage: candidateBs, pinnedRef };
 }
 
-/** In lock-drift-only mode, reset a non-drift selection to the pin. */
-function applySuppression(result, pinnedRef, lockDriftOnly, wsName) {
+/**
+ * In lock-drift-only mode, reset a non-drift selection to the pin so
+ * create-pr-if-necessary sees sourceEqual and creates no PR. Only a
+ * drift-driven selection survives. The pinnedRef comes from the
+ * resolver result — no second fetch, no leak.
+ */
+function applySuppression(result, lockDriftOnly, wsName) {
   if (lockDriftOnly && !result.driftSelected) {
-    if (pinnedRef) {
+    if (result.pinnedRef) {
       process.stdout.write(`lock-drift-only: no dependency-lock drift for ${wsName}; suppressing the version-keyed selection.\n`);
-      return { commit: pinnedRef, driftSelected: false };
+      return { ...result, commit: result.pinnedRef };
     }
     annotate('warning', 'lock-drift-only', `${wsName}: current pin unknown; leaving the selection untouched.`);
   }
@@ -188,14 +232,13 @@ try {
   if (!overlayId) {
     throw new Error(`Invalid overlay repository: ${overlayRepo}`);
   }
-  const result = await resolveWorkspace(workspace, selectedCommit, overlayId, lockDriftOnly);
-  const pinnedRefText = await fetchText(`${RAW}/${overlayId}/${workspace.branch}/workspaces/${workspace.workspace}/source.json`);
-  const pinnedRef = pinnedRefText ? safeGitRef(JSON.parse(pinnedRefText)['repo-ref'] || '') : null;
-  const final = applySuppression(result, pinnedRef, lockDriftOnly, workspace.workspace || '?');
+  const resolved = await resolveWorkspace(workspace, selectedCommit, overlayId, lockDriftOnly);
+  const final = applySuppression(resolved, lockDriftOnly, workspace.workspace || '?');
 
   if (process.env.GITHUB_OUTPUT) {
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, `workspace-commit=${final.commit}\n`);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `workspace-commit=${final.commit || ''}\n`);
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `drift-selected=${final.driftSelected}\n`);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `drift-backstage-version=${final.driftBackstage || ''}\n`);
   }
 } catch (err) {
   annotate('error', 'Resolve lock drift', err.stack || String(err));
