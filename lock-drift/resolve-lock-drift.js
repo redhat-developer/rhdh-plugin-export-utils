@@ -19,52 +19,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { annotate, fetchText, git, safeRepoId, safeGitRef, RAW } from './shared.js';
 
-const RAW = 'https://raw.githubusercontent.com';
 const PROBE_DEPTH = 500;
-
-/** Emit a workflow command annotation. */
-function annotate(level, title, message) {
-  const t = title.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-  const m = message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-  process.stdout.write(`::${level} title=${t}::${m}\n`);
-}
-
-/** Run a git command, returning trimmed stdout. Throws on failure. */
-function git(args, cwd) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-}
-
-/** Fetch text from a URL, returning null on any failure. */
-async function fetchText(url) {
-  try {
-    const res = await fetch(url);
-    return res.ok ? await res.text() : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Validate a repository identifier (owner/name or owner/repo). */
-function safeRepoId(repo) {
-  const valid = /^[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-  return valid.test(repo) ? repo : null;
-}
-
-/** Validate a git ref (full SHA, branch, or tag). */
-function safeGitRef(ref) {
-  const valid = /^[0-9a-f]{7,40}$|^(?![-.])[a-zA-Z0-9._-]+$/;
-  return valid.test(ref) ? ref : null;
-}
-
-/** Read and parse a JSON file. Returns null on any failure. */
-function readJsonFile(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Resolve the probe branch: the same-named branch in the source
@@ -106,7 +63,7 @@ function findLastLockCommit(sourceUrl, probeBranch, lockPath, baselineRef) {
       return null;
     }
     try {
-      execFileSync('git', ['merge-base', '--is-ancestor', commit, baselineRef], { cwd: dir });
+      execFileSync('git', ['merge-base', '--is-ancestor', commit, baselineRef], { cwd: dir }); // NOSONAR
       return null; // ancestor of the baseline: nothing newer to take
     } catch {
       return commit;

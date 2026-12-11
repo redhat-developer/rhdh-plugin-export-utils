@@ -19,37 +19,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-
-const RAW = 'https://raw.githubusercontent.com';
-
-/** Emit a workflow command annotation. */
-function annotate(level, title, message) {
-  const t = title.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-  const m = message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-  process.stdout.write(`::${level} title=${t}::${m}\n`);
-}
-
-/** Fetch text from a URL, returning null on any failure. */
-async function fetchText(url) {
-  try {
-    const res = await fetch(url);
-    return res.ok ? await res.text() : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Validate a repository identifier (owner/name). */
-function safeRepoId(repo) {
-  const valid = /^[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-  return valid.test(repo) ? repo : null;
-}
-
-/** Validate a git ref (full SHA or branch name). */
-function safeGitRef(ref) {
-  const valid = /^[0-9a-f]{7,40}$|^(?![-.])[a-zA-Z0-9._-]+$/;
-  return valid.test(ref) ? ref : null;
-}
+import { annotate, fetchText, safeRepoId, safeGitRef, RAW } from './shared.js';
 
 /** Parse a JSON file, returning null on any failure. */
 function readJsonFile(file) {
@@ -66,7 +36,7 @@ function pluginDirectories(pluginsListFile) {
   try {
     return fs.readFileSync(pluginsListFile, 'utf8')
       .split('\n')
-      .map((l) => l.replaceAll(/#.*$/, '').trim())
+      .map((l) => { const idx = l.indexOf('#'); return (idx >= 0 ? l.substring(0, idx) : l).trim(); })
       .filter((l) => l.length > 0)
       .map((l) => l.split(':')[0].trim())
       .filter((l) => l.length > 0);
@@ -143,10 +113,15 @@ async function resolveBackstage(sourceInfo, ws, branchVersions, branch) {
  * promote it to the lock-changing commit). */
 async function resolvePlugins(repoRoot, ws, sourceInfo, backstage) {
   const directories = pluginDirectories(path.join(repoRoot, 'workspaces', ws, 'plugins-list.yaml'));
+  const paths = directories.map((dir) =>
+    sourceInfo.flat ? `${dir}/package.json` : `workspaces/${ws}/${dir}/package.json`);
+  const results = await Promise.allSettled(paths.map((p) =>
+    fetchText(`${RAW}/${sourceInfo.repo}/${sourceInfo.ref}/${p}`)));
+
   const plugins = [];
-  for (const dir of directories) {
-    const pkgPath = sourceInfo.flat ? `${dir}/package.json` : `workspaces/${ws}/${dir}/package.json`;
-    const pkgText = await fetchText(`${RAW}/${sourceInfo.repo}/${sourceInfo.ref}/${pkgPath}`);
+  for (let i = 0; i < directories.length; i++) {
+    const dir = directories[i];
+    const pkgText = results[i].status === 'fulfilled' ? results[i].value : null;
     if (!pkgText) {
       annotate('warning', 'lock-drift-only synthesis',
         `cannot read package.json for ${ws} plugin dir ${dir} at ${sourceInfo.ref.slice(0, 10)}; skipping dir`);
