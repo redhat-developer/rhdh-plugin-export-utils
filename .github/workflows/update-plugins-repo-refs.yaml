@@ -861,11 +861,48 @@ jobs:
                   if [[ -z "${synthBackstage}" ]]; then
                     synthBackstage="${synthTarget}"
                   fi
+                  # Populate plugins from the overlay's plugins-list.yaml with
+                  # the package identity at the pinned ref. The candidate
+                  # selection then sees exactly one candidate (the pin), and
+                  # the drift fallback can promote it to the branch tip. An
+                  # empty plugins list would crash create-pr-if-necessary,
+                  # which requires at least one plugin directory.
+                  synthPlugins="[]"
+                  while IFS= read -r synthDir; do
+                    [[ -z "${synthDir}" ]] && continue
+                    synthPkgPath="workspaces/${synthWs}/${synthDir}/package.json"
+                    if [[ "${synthFlat}" == "true" ]]; then
+                      synthPkgPath="${synthDir}/package.json"
+                    fi
+                    synthPkgJson=$(curl -fs "https://raw.githubusercontent.com/${synthRepo}/${synthRef}/${synthPkgPath}" 2>/dev/null || true)
+                    if [[ -z "${synthPkgJson}" ]]; then
+                      echo "  lock-drift-only: cannot read package.json for ${synthWs} plugin dir ${synthDir} at ${synthRef:0:10}; skipping dir"
+                      continue
+                    fi
+                    synthPkgName=$(echo "${synthPkgJson}" | jq -r '.name // empty')
+                    synthPkgVersion=$(echo "${synthPkgJson}" | jq -r '.version // empty')
+                    if [[ -z "${synthPkgName}" || -z "${synthPkgVersion}" ]]; then
+                      continue
+                    fi
+                    synthRecordDir="workspaces/${synthWs}/${synthDir}"
+                    if [[ "${synthFlat}" == "true" ]]; then
+                      synthRecordDir="${synthDir}"
+                    fi
+                    synthPlugins=$(echo "${synthPlugins}" | jq \
+                      --arg n "${synthPkgName}" --arg d "${synthRecordDir}" --arg v "${synthPkgVersion}" \
+                      --arg h "${synthRef}" --arg bv "${synthBackstage}" \
+                      '. + [{name:$n, directory:$d, version:$v, gitHead:$h, backstageVersion:$bv}]')
+                  done < <(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "workspaces/${synthWs}/plugins-list.yaml" 2>/dev/null | cut -d: -f1)
+                  if [[ "$(echo "${synthPlugins}" | jq -r 'length')" == "0" ]]; then
+                    echo "  lock-drift-only: no plugin directories resolved for ${synthKey}; skipping synthesis (create-pr requires at least one directory)"
+                    continue
+                  fi
                   workspaces=$(echo "$workspaces" | jq \
                     --arg k "${synthKey}" --arg ws "${synthWs}" --arg b "${synthBranch}" \
                     --arg repo "${synthRepo}" --argjson flat "${synthFlat}" \
                     --arg tv "${synthTarget}" --arg bv "${synthBackstage}" \
-                    '. + {($k): {workspace:$ws, branch:$b, backstageVersion:$bv, repo:$repo, flat:$flat, matchType:"exact", targetBackstageVersion:$tv, plugins:[]}}')
+                    --argjson plugins "${synthPlugins}" \
+                    '. + {($k): {workspace:$ws, branch:$b, backstageVersion:$bv, repo:$repo, flat:$flat, matchType:"exact", targetBackstageVersion:$tv, plugins:$plugins}}')
                   synthCount=$((synthCount+1))
                   echo "  lock-drift-only: added ${synthKey} (no published candidates in the backstage window)"
                 fi
