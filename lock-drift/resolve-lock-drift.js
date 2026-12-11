@@ -90,16 +90,53 @@ function probeBranchFor(sourceUrl, branch) {
 /**
  * Find the last commit that touched lockPath on probeBranch, using a
  * blobless shallow clone (commit and tree objects only).
- * Returns the commit SHA, or null when it cannot be determined.
+ *
+ * --full-history is essential: default history simplification skips
+ * changes that entered through merge commits, which can report a
+ * "last touch" that is older than what the pin already contains
+ * (observed live on the scorecard workspace).
+ *
+ * A candidate that is an ANCESTOR of the baseline is never proposed:
+ * the baseline already contains its lock state, so proposing it would
+ * be a pointer downgrade. The shared create-pr regression guard would
+ * refuse it downstream anyway; this keeps the decision honest here.
+ *
+ * Returns the commit SHA, or null when it cannot be determined or is
+ * not more recent than the baseline.
  */
-function lastLockCommit(sourceUrl, probeBranch, lockPath) {
+function lastLockCommit(sourceUrl, probeBranch, lockPath, baselineRef, wsName) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lock-drift-'));
   try {
     git(['clone', '--quiet', '--filter=blob:none', '--no-checkout',
       '--single-branch', '--branch', probeBranch, `--depth=${PROBE_DEPTH}`,
       sourceUrl, dir]);
-    const commit = git(['log', '--format=%H', '-1', '--', lockPath], dir);
-    return commit || null;
+    const commit = git(['log', '--full-history', '--format=%H', '-1', '--', lockPath], dir);
+    if (!commit) {
+      return null;
+    }
+    if (baselineRef && commit !== baselineRef) {
+      const baselineKnown = (() => {
+        try {
+          git(['cat-file', '-e', `${baselineRef}^{commit}`], dir);
+          return true;
+        } catch {
+          return false;
+        }
+      })();
+      if (baselineKnown) {
+        try {
+          // Exit code 0: commit is an ancestor of the baseline.
+          execFileSync('git', ['merge-base', '--is-ancestor', commit, baselineRef], { cwd: dir });
+          annotate('notice', 'Dependency-lock drift ignored',
+            `${wsName}: the last lock-changing commit ${commit.slice(0, 10)} is already `
+            + `contained in the current baseline ${baselineRef.slice(0, 10)}; nothing newer to take.`);
+          return null;
+        } catch {
+          // Not an ancestor: the candidate is genuinely more recent.
+        }
+      }
+    }
+    return commit;
   } catch (err) {
     annotate('warning', 'Dependency-lock drift probe failed',
       `could not clone ${sourceUrl}@${probeBranch} (depth ${PROBE_DEPTH}): ${err.message}`);
@@ -151,7 +188,9 @@ async function main() {
   if (pinnedRef) {
     // 2. The workspace's own last lock-touch.
     const probeBranch = probeBranchFor(sourceUrl, wsBranch);
-    const lockCommit = probeBranch ? lastLockCommit(sourceUrl, probeBranch, lockPath) : null;
+    const lockCommit = probeBranch
+      ? lastLockCommit(sourceUrl, probeBranch, lockPath, baselineRef, wsName)
+      : null;
 
     // 3. No-drift gates.
     if (!lockCommit) {

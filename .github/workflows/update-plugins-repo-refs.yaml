@@ -856,7 +856,17 @@ jobs:
                   if [[ "${synthFlat}" == "true" ]]; then
                     synthBsPath="backstage.json"
                   fi
-                  synthBackstage=$(curl -fs "https://raw.githubusercontent.com/${synthRepo}/${synthRef}/${synthBsPath}" 2>/dev/null | jq -r '.version // empty')
+                  # The overlay's own repo-backstage-version is authoritative
+                  # for the workspace record: it is what create-pr writes back
+                  # and what the PR title shows. The source repository's
+                  # backstage.json at the pinned ref may carry a stale label
+                  # (observed: a release-2.1 pin cut from main lineage, labeled
+                  # 1.57.x while the overlay correctly tracks 1.54.x). Only
+                  # fall back to the source label when the overlay has none.
+                  synthBackstage=$(echo "${synthJson}" | jq -r '."repo-backstage-version" // empty')
+                  if [[ -z "${synthBackstage}" ]]; then
+                    synthBackstage=$(curl -fs "https://raw.githubusercontent.com/${synthRepo}/${synthRef}/${synthBsPath}" 2>/dev/null | jq -r '.version // empty')
+                  fi
                   synthTarget=$(jq -r --arg b "${synthBranch}" '.[$b] // empty' branch-versions.json 2>/dev/null)
                   if [[ -z "${synthBackstage}" ]]; then
                     synthBackstage="${synthTarget}"
