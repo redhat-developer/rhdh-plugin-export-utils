@@ -1219,12 +1219,10 @@ jobs:
           echo workspace=$(echo "${workspace}" | jq -c) >> $GITHUB_OUTPUT
 
       - name: Get workspace Commit ID
-        id: get-workspace-commit-id        
+        id: get-workspace-commit-id
         shell: bash {0}
         env:
           INPUT_WORKSPACE: ${{ steps.get-workspace-json.outputs.workspace }}
-          INPUT_OVERLAY_REPO: ${{ inputs.overlay-repo }}
-          LOCK_DRIFT_ONLY: ${{ inputs.lock-drift-only }}
         run: |
           if [[ "${{ inputs.debug }}" == "true" ]]
           then
@@ -1347,112 +1345,34 @@ jobs:
             fi
           fi
 
-          # ------------------------------------------------------------------
-          # Dependency-lock drift fallback.
-          # The candidate set above is built from the gitHead values of
-          # published npm versions. A dependency-lock-only fix (security or
-          # Dependabot lock bumps) publishes no version, so it never enters
-          # the candidate set and the workspace pointer stays pinned to a
-          # pre-fix commit. Instead of proposing the branch TIP (which
-          # drags each workspace through unrelated commits — other
-          # workspaces' fixes, CI changes, Version Packages releases),
-          # select the LAST COMMIT THAT TOUCHED THIS WORKSPACE'S yarn.lock:
-          # the minimal, surgical pointer move that carries the lock fix
-          # and nothing else. The PR compare link then shows exactly the
-          # lock change for review.
-          # Like the version-keyed path above, this block reads public
-          # repository content without a token: a blobless shallow clone
-          # (commit and tree objects only) for the path history, and
-          # raw.githubusercontent.com for file content.
-          # ------------------------------------------------------------------
-          wsName=$(echo "${INPUT_WORKSPACE}" | jq -r '.workspace // empty')
-          wsBranch=$(echo "${INPUT_WORKSPACE}" | jq -r '.branch // empty')
-          wsFlat=$(echo "${INPUT_WORKSPACE}" | jq -r '.flat // "false"')
-          pinnedRef=""
-          lockDriftSelected="false"
-          if [[ -n "${wsName}" && -n "${wsBranch}" && -n "${repository}" ]]; then
-            sourceJsonContent=$(curl -fs \
-              "https://raw.githubusercontent.com/${INPUT_OVERLAY_REPO}/${wsBranch}/workspaces/${wsName}/source.json" 2>/dev/null || true)
-            pinnedRef=$(echo "${sourceJsonContent}" | jq -r '."repo-ref" // empty' 2>/dev/null || true)
-            if [[ -n "${pinnedRef}" ]]; then
-              sourceGitUrl="https://github.com/${repository}.git"
-              probeBranch="${wsBranch}"
-              if ! git ls-remote "${sourceGitUrl}" "refs/heads/${probeBranch}" 2>/dev/null | grep -q .; then
-                probeBranch=$(git ls-remote --symref "${sourceGitUrl}" HEAD 2>/dev/null | awk '/^ref: /{sub("refs/heads/","",$2); print $2; exit}')
-              fi
-              lockPath="workspaces/${wsName}/yarn.lock"
-              if [[ "${wsFlat}" == "true" ]]; then
-                lockPath="yarn.lock"
-              fi
-              lockCommit=""
-              if [[ -n "${probeBranch}" ]]; then
-                probeDir=$(mktemp -d)
-                if git clone --quiet --filter=blob:none --no-checkout --single-branch \
-                     --branch "${probeBranch}" --depth 500 "${sourceGitUrl}" "${probeDir}" 2>/dev/null; then
-                  lockCommit=$(git -C "${probeDir}" log --format=%H -1 -- "${lockPath}" 2>/dev/null)
-                fi
-                rm -rf "${probeDir}"
-              fi
-              baselineRef="${workspaceCommit}"
-              if [[ -z "${baselineRef}" ]]; then
-                baselineRef="${pinnedRef}"
-              fi
-              if [[ -z "${lockCommit}" ]]; then
-                echo "::warning title=Dependency-lock drift probe failed::Workspace ${wsName}: could not determine the last commit touching ${lockPath} on ${probeBranch:-the source branch}; skipping the drift fallback."
-              elif [[ "${lockCommit}" != "${baselineRef}" ]]; then
-                oldLock=$(curl -fs "https://raw.githubusercontent.com/${repository}/${baselineRef}/${lockPath}" 2>/dev/null || true)
-                newLock=$(curl -fs "https://raw.githubusercontent.com/${repository}/${lockCommit}/${lockPath}" 2>/dev/null || true)
-                if [[ -n "${oldLock}" && -n "${newLock}" && "${oldLock}" != "${newLock}" ]]; then
-                  bsPath="workspaces/${wsName}/backstage.json"
-                  if [[ "${wsFlat}" == "true" ]]; then
-                    bsPath="backstage.json"
-                  fi
-                  newBs=$(curl -fs "https://raw.githubusercontent.com/${repository}/${lockCommit}/${bsPath}" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
-                  # The guard protects against moving a workspace ACROSS a
-                  # backstage line. Compare the candidate's major.minor line
-                  # with the branch's target line, not with the pin's label:
-                  # the pinned ref may carry a stale or normalized label
-                  # (e.g. a pin cut from main at 1.57.x on a release branch
-                  # whose line is 1.54.x). Only a candidate on a NEWER line
-                  # than the target is refused.
-                  targetBs=$(echo "${INPUT_WORKSPACE}" | jq -r '.targetBackstageVersion // empty')
-                  candLine=$(echo "${newBs}" | cut -d. -f1,2)
-                  targetLine=$(echo "${targetBs}" | cut -d. -f1,2)
-                  if [[ -z "${newBs}" || -z "${targetBs}" || "${candLine}" == "${targetLine}" ]]; then
-                    workspaceCommit="${lockCommit}"
-                    lockDriftSelected="true"
-                    echo "::notice title=Dependency-lock drift::Workspace ${wsName}: selecting the last lock-changing commit ${lockCommit:0:10} (baseline ${baselineRef:0:10}); the workspace lock changed without a backstage line move (candidate ${newBs:-?}, target ${targetBs:-?}). Diff: https://github.com/${repository}/compare/${baselineRef}...${lockCommit}"
-                  else
-                    echo "::warning title=Dependency-lock drift ignored::Workspace ${wsName}: the lock-changing commit is on a newer backstage line (${newBs}) than the branch target (${targetBs}); left to compatibility-checked discovery."
-                  fi
-                fi
-              fi
-            fi
-          fi
-
-          # In lock-drift-only mode (unattended scheduled runs on release
-          # branches), resets a version-keyed selection to the current pin
-          # so create-pr-if-necessary sees sourceEqual and creates no PR:
-          # only drift-driven selections produce a PR. When the pin cannot
-          # be read, warn and leave the selection untouched.
-          if [[ "${LOCK_DRIFT_ONLY}" == "true" && "${lockDriftSelected}" != "true" ]]; then
-            if [[ -n "${pinnedRef}" ]]; then
-              workspaceCommit="${pinnedRef}"
-              echo "lock-drift-only: no dependency-lock drift for ${wsName}; suppressing the version-keyed selection."
-            else
-              echo "::warning title=lock-drift-only::Workspace ${wsName}: current pin unknown; leaving the version-keyed selection untouched."
-            fi
-          fi
-
           echo "Workspace commit: ${workspaceCommit}"
           echo "workspace-commit=${workspaceCommit}" >> $GITHUB_OUTPUT
+
+      # Lock-only fixes (security or Dependabot yarn.lock bumps) publish no
+      # npm version, so the version-keyed selection above cannot see them:
+      # the change is a ghost to the npm-based discovery. The lock-drift
+      # action selects the last commit that touched the workspace's own
+      # yarn.lock — the minimal pointer move carrying the fix — and in
+      # lock-drift-only mode resets plain version advances to the current
+      # pin so unattended release-branch runs only ever create
+      # drift-driven PRs.
+      - name: Resolve lock drift
+        id: resolve-lock-drift
+        # TEST-ONLY pin: validate against the fork branch; upstream uses
+        # redhat-developer/rhdh-plugin-export-utils/lock-drift@main
+        uses: polasudo/rhdh-plugin-export-utils/lock-drift@lock-drift-discovery-main
+        with:
+          workspace-json: ${{ steps.get-workspace-json.outputs.workspace }}
+          selected-commit: ${{ steps.get-workspace-commit-id.outputs.workspace-commit }}
+          overlay-repo: ${{ inputs.overlay-repo }}
+          lock-drift-only: ${{ inputs.lock-drift-only }}
           
       - name: Prepare to create PR if necessary
         id: prepare
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           INPUT_WORKSPACE: ${{ steps.get-workspace-json.outputs.workspace }}
-          INPUT_COMMIT_ID: ${{ steps.get-workspace-commit-id.outputs.workspace-commit }}
+          INPUT_COMMIT_ID: ${{ steps.resolve-lock-drift.outputs.workspace-commit }}
         with:
           script: |
             const workspaceJson = core.getInput('workspace');
