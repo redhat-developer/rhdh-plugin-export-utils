@@ -1,0 +1,10 @@
+[
+  {
+    "tool": "yarn",
+    "args": [
+      "install",
+      "--no-immutable"
+    ],
+    "cwd": "plugins/my-frontend/dist-dynamic"
+  }
+]

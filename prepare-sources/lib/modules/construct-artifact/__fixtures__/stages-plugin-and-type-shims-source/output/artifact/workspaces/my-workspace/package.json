@@ -1,0 +1,4 @@
+{
+  "name": "example-workspace",
+  "workspaces": ["plugins/*", "packages/*"]
+}

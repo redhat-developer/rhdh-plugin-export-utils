@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { ModuleContext } from "../../pipeline.ts";
@@ -62,15 +62,14 @@ function seedLockfile(
   const lockfileDest = path.join(distDynamic, "yarn.lock");
   fs.copyFileSync(workspaceLockfile, lockfileDest);
 
-  try {
-    // prettier-ignore
-    execFileSync("yarn", ["install", "--no-immutable"], { cwd: distDynamic, stdio: "pipe" }); // NOSONAR — yarn must be resolved from PATH
-  } catch (err) {
-    const stderr = err instanceof Error && "stderr" in err ? String(err.stderr) : "";
-    const stdout = err instanceof Error && "stdout" in err ? String(err.stdout) : "";
+  // prettier-ignore
+  const result = spawnSync("yarn", ["install", "--no-immutable"], { cwd: distDynamic, encoding: "utf8" }); // NOSONAR — yarn must be resolved from PATH
+  if (result.status !== 0) {
+    // `result.error` is set when yarn could not be executed at all (e.g. not
+    // on PATH); stdout/stderr are empty strings in that case.
     throw new Error(
-      `yarn install failed in ${path.relative(workspacePath, distDynamic)}:\n${stderr}\n${stdout}`.trimEnd(),
-      { cause: err },
+      `yarn install failed in ${path.relative(workspacePath, distDynamic)}:\n${result.stderr}\n${result.stdout}`.trimEnd(),
+      { cause: result.error },
     );
   }
 

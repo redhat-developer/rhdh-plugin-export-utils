@@ -1,0 +1,2 @@
+yarn install failed in plugins/my-frontend/dist-dynamic:
+fake yarn failure for: install --no-immutable

@@ -1,0 +1,18 @@
+[
+  {
+    "tool": "oras",
+    "args": [
+      "push",
+      "quay.io/rhdh/prepared-sources:main--my-workspace",
+      "--annotation",
+      "org.rhdh.overlay-commit=abc123def456",
+      "--annotation",
+      "org.rhdh.source-ref=v1.0.0",
+      "--annotation",
+      "io.backstage.dynamic-packages.foo=YmFzZTY0LWFubm90YXRpb24=",
+      "workspaces/",
+      "overlay-repo/"
+    ],
+    "cwd": "<external>"
+  }
+]
