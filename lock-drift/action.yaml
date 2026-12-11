@@ -1,42 +1,90 @@
 name: 'Resolve lock drift'
 description: >-
-  Select the last commit that touched a workspace's yarn.lock as the
-  pointer-update candidate. Lock-only fixes (security or Dependabot
-  lock bumps that publish no version) are invisible to version-keyed
-  discovery; this action compares the workspace lock at the current
-  baseline with the last lock-changing commit on the source branch,
-  applies a backstage line guard, and in lock-drift-only mode
-  suppresses plain version advances back to the current pin.
+  Two modes for lock-drift-aware workspace pointer updates.
+  Default (mode: resolve) selects the last commit that touched a
+  workspace's yarn.lock as the pointer-update candidate: lock-only
+  fixes (security or Dependabot lock bumps that publish no version)
+  are invisible to version-keyed discovery, so this compares the
+  workspace lock at the current baseline with the last lock-changing
+  commit on the source branch, applies a backstage line guard, and in
+  lock-drift-only mode suppresses plain version advances back to the
+  current pin. Mode "synthesize" adds a minimal workspace record for
+  every mandatory include-scoped workspace that has no candidate
+  records, so the resolver can run for it at all.
 inputs:
+  mode:
+    description: 'resolve (default) or synthesize'
+    required: false
+    default: 'resolve'
+  # resolve mode
   workspace-json:
     description: 'Workspace record as JSON (workspace, branch, repo, flat, targetBackstageVersion)'
-    required: true
+    required: false
+    default: ''
   selected-commit:
     description: 'Commit selected by the version-keyed discovery (may be empty)'
     required: false
     default: ''
+  # synthesize mode
+  workspaces-file:
+    description: 'workspaces.json path, mutated in place (synthesize mode)'
+    required: false
+    default: 'workspaces.json'
+  mandatory-file:
+    description: 'mandatory-workspaces.json path (synthesize mode)'
+    required: false
+    default: 'mandatory-workspaces.json'
+  branch-versions-file:
+    description: 'branch-versions.json path (synthesize mode)'
+    required: false
+    default: 'branch-versions.json'
+  repo-root:
+    description: 'Overlay repository checkout root (synthesize mode)'
+    required: false
+    default: ''
+  include-workspaces:
+    description: 'Run-scoped include patterns (synthesize mode)'
+    required: false
+    default: ''
+  exclude-workspaces:
+    description: 'Exclude patterns (synthesize mode)'
+    required: false
+    default: ''
+  # both modes
   overlay-repo:
     description: 'Overlay repository (owner/name) holding the workspace source.json pins'
-    required: true
+    required: false
+    default: ''
   lock-drift-only:
-    description: 'true to reset non-drift selections to the current pin'
+    description: 'true for unattended release-branch runs: synthesize candidate-less workspaces, suppress non-drift selections'
     required: false
     default: 'false'
 outputs:
   workspace-commit:
-    description: 'The commit the workspace pointer should move to'
-    value: ${{ steps.resolve.outputs.workspace-commit }}
+    description: 'The commit the workspace pointer should move to (resolve mode)'
+    value: ${{ steps.run.outputs.workspace-commit }}
   drift-selected:
-    description: 'true when the selection came from the lock-drift path'
-    value: ${{ steps.resolve.outputs.drift-selected }}
+    description: 'true when the selection came from the lock-drift path (resolve mode)'
+    value: ${{ steps.run.outputs.drift-selected }}
 runs:
   using: composite
   steps:
-    - id: resolve
+    - id: run
       shell: bash
-      run: node "${{ github.action_path }}/resolve-lock-drift.js"
+      run: |
+        if [ "${{ inputs.mode }}" = "synthesize" ]; then
+          node "${{ github.action_path }}/synthesize-missing-workspaces.js"
+        else
+          node "${{ github.action_path }}/resolve-lock-drift.js"
+        fi
       env:
         INPUT_WORKSPACE: ${{ inputs.workspace-json }}
         INPUT_SELECTED_COMMIT: ${{ inputs.selected-commit }}
         INPUT_OVERLAY_REPO: ${{ inputs.overlay-repo }}
         INPUT_LOCK_DRIFT_ONLY: ${{ inputs.lock-drift-only }}
+        INPUT_WORKSPACES_FILE: ${{ inputs.workspaces-file }}
+        INPUT_MANDATORY_FILE: ${{ inputs.mandatory-file }}
+        INPUT_BRANCH_VERSIONS_FILE: ${{ inputs.branch-versions-file }}
+        INPUT_REPO_ROOT: ${{ inputs.repo-root }}
+        INPUT_INCLUDE_WORKSPACES: ${{ inputs.include-workspaces }}
+        INPUT_EXCLUDE_WORKSPACES: ${{ inputs.exclude-workspaces }}

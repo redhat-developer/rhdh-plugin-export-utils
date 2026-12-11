@@ -655,7 +655,6 @@ jobs:
         env:
           INPUT_EXCLUDE_WORKSPACES: ${{ inputs.exclude-workspaces }}
           INPUT_WORKSPACES: ${{ inputs.workspaces }}
-          INPUT_LOCK_DRIFT_ONLY: ${{ inputs.lock-drift-only }}
         run: |
           if [[ "${{ inputs.debug }}" == "true" ]]
           then
@@ -806,124 +805,6 @@ jobs:
             ')
           fi
 
-          # Lock-drift-only mode: workspaces with no published-candidate
-          # records must still reach the update matrix. Lock-only fixes (the
-          # target of this mode) publish no version, so version-keyed
-          # discovery drops them here — long before the drift fallback in
-          # the update job gets a chance to compare their pointers.
-          # Synthesize a minimal record from the overlay repository's own
-          # source.json; the update job's drift fallback then decides
-          # whether the pointer needs a refresh.
-
-          if [[ "${INPUT_LOCK_DRIFT_ONLY}" == "true" ]]; then
-            if [[ "$workspaces" == "null" ]]; then
-              workspaces="{}"
-            fi
-            synthCount=0
-            for synthBranch in $(jq -r 'keys[]' mandatory-workspaces.json 2>/dev/null); do
-              for synthWs in $(jq -r --arg b "${synthBranch}" '.[$b][]' mandatory-workspaces.json 2>/dev/null); do
-                synthKey="${synthBranch}__${synthWs}"
-                if [[ -f "workspaces/${synthWs}/source.json" ]] && ! echo "$workspaces" | jq -e --arg k "${synthKey}" 'has($k)' >/dev/null 2>&1; then
-                  # Apply the same include and exclude filters as the
-                  # candidate set, so the synthesis honors the run scope.
-                  if [[ -n "${INPUT_WORKSPACES}" ]]; then
-                    synthKeep=false
-                    for synthPat in ${includeWorkspaces}; do
-                      if [[ "${synthWs}" =~ ${synthPat} ]]; then
-                        synthKeep=true
-                        break
-                      fi
-                    done
-                    if [[ "${synthKeep}" == "false" ]]; then
-                      continue
-                    fi
-                  fi
-                  if [[ -n "${INPUT_EXCLUDE_WORKSPACES}" ]]; then
-                    for synthPat in ${INPUT_EXCLUDE_WORKSPACES}; do
-                      if [[ "${synthWs}" =~ ${synthPat} ]]; then
-                        continue 2
-                      fi
-                    done
-                  fi
-                  synthJson=$(cat "workspaces/${synthWs}/source.json")
-                  synthRepo=$(echo "${synthJson}" | jq -r '.repo' | sed 's|^https://github.com/||; s|\.git$||')
-                  synthRef=$(echo "${synthJson}" | jq -r '."repo-ref" // empty')
-                  synthFlat=$(echo "${synthJson}" | jq -r '."repo-flat" // false')
-                  if [[ -z "${synthRef}" ]]; then
-                    continue
-                  fi
-                  synthBsPath="workspaces/${synthWs}/backstage.json"
-                  if [[ "${synthFlat}" == "true" ]]; then
-                    synthBsPath="backstage.json"
-                  fi
-                  # The overlay's own repo-backstage-version is authoritative
-                  # for the workspace record: it is what create-pr writes back
-                  # and what the PR title shows. The source repository's
-                  # backstage.json at the pinned ref may carry a stale label
-                  # (observed: a release-2.1 pin cut from main lineage, labeled
-                  # 1.57.x while the overlay correctly tracks 1.54.x). Only
-                  # fall back to the source label when the overlay has none.
-                  synthBackstage=$(echo "${synthJson}" | jq -r '."repo-backstage-version" // empty')
-                  if [[ -z "${synthBackstage}" ]]; then
-                    synthBackstage=$(curl -fs "https://raw.githubusercontent.com/${synthRepo}/${synthRef}/${synthBsPath}" 2>/dev/null | jq -r '.version // empty')
-                  fi
-                  synthTarget=$(jq -r --arg b "${synthBranch}" '.[$b] // empty' branch-versions.json 2>/dev/null)
-                  if [[ -z "${synthBackstage}" ]]; then
-                    synthBackstage="${synthTarget}"
-                  fi
-                  # Populate plugins from the overlay's plugins-list.yaml with
-                  # the package identity at the pinned ref. The candidate
-                  # selection then sees exactly one candidate (the pin), and
-                  # the drift fallback can promote it to the branch tip. An
-                  # empty plugins list would crash create-pr-if-necessary,
-                  # which requires at least one plugin directory.
-                  synthPlugins="[]"
-                  while IFS= read -r synthDir; do
-                    [[ -z "${synthDir}" ]] && continue
-                    synthPkgPath="workspaces/${synthWs}/${synthDir}/package.json"
-                    if [[ "${synthFlat}" == "true" ]]; then
-                      synthPkgPath="${synthDir}/package.json"
-                    fi
-                    synthPkgJson=$(curl -fs "https://raw.githubusercontent.com/${synthRepo}/${synthRef}/${synthPkgPath}" 2>/dev/null || true)
-                    if [[ -z "${synthPkgJson}" ]]; then
-                      echo "  lock-drift-only: cannot read package.json for ${synthWs} plugin dir ${synthDir} at ${synthRef:0:10}; skipping dir"
-                      continue
-                    fi
-                    synthPkgName=$(echo "${synthPkgJson}" | jq -r '.name // empty')
-                    synthPkgVersion=$(echo "${synthPkgJson}" | jq -r '.version // empty')
-                    if [[ -z "${synthPkgName}" || -z "${synthPkgVersion}" ]]; then
-                      continue
-                    fi
-                    synthRecordDir="workspaces/${synthWs}/${synthDir}"
-                    if [[ "${synthFlat}" == "true" ]]; then
-                      synthRecordDir="${synthDir}"
-                    fi
-                    synthPlugins=$(echo "${synthPlugins}" | jq \
-                      --arg n "${synthPkgName}" --arg d "${synthRecordDir}" --arg v "${synthPkgVersion}" \
-                      --arg h "${synthRef}" --arg bv "${synthBackstage}" \
-                      '. + [{name:$n, directory:$d, version:$v, gitHead:$h, backstageVersion:$bv}]')
-                  done < <(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "workspaces/${synthWs}/plugins-list.yaml" 2>/dev/null | cut -d: -f1)
-                  if [[ "$(echo "${synthPlugins}" | jq -r 'length')" == "0" ]]; then
-                    echo "  lock-drift-only: no plugin directories resolved for ${synthKey}; skipping synthesis (create-pr requires at least one directory)"
-                    continue
-                  fi
-                  workspaces=$(echo "$workspaces" | jq \
-                    --arg k "${synthKey}" --arg ws "${synthWs}" --arg b "${synthBranch}" \
-                    --arg repo "${synthRepo}" --argjson flat "${synthFlat}" \
-                    --arg tv "${synthTarget}" --arg bv "${synthBackstage}" \
-                    --argjson plugins "${synthPlugins}" \
-                    '. + {($k): {workspace:$ws, branch:$b, backstageVersion:$bv, repo:$repo, flat:$flat, matchType:"exact", targetBackstageVersion:$tv, plugins:$plugins}}')
-                  synthCount=$((synthCount+1))
-                  echo "  lock-drift-only: added ${synthKey} (no published candidates in the backstage window)"
-                fi
-              done
-            done
-            echo "lock-drift-only: synthesized ${synthCount} workspace record(s) without published candidates"
-            if [[ "$(echo "$workspaces" | jq -r 'keys | length')" == "0" ]]; then
-              workspaces="null"
-            fi
-          fi
-
           # Finally, prepare outputs for the next steps.
 
           if [[ "$workspaces" == "null" ]]
@@ -942,6 +823,22 @@ jobs:
             echo "$workspaces" | jq -c > workspaces.json
             echo "workspace-keys=$(echo $workspaces | jq -c keys)" >> $GITHUB_OUTPUT
           fi
+
+      # Lock-drift-only mode has no npm candidates for the workspaces it
+      # targets, so the gather step drops them before the update matrix is
+      # built. The synthesize mode of the lock-drift action adds a minimal
+      # record for every mandatory include-scoped workspace with no
+      # candidates: identity from the overlay's own source.json and
+      # plugins-list.yaml. The drift resolver in the update job then
+      # decides whether the pointer needs a refresh.
+      - name: 'Synthesize scoped workspaces without published candidates'
+        uses: polasudo/rhdh-plugin-export-utils/lock-drift@lock-drift-discovery-main
+        with:
+          mode: synthesize
+          lock-drift-only: ${{ inputs.lock-drift-only }}
+          repo-root: ${{ github.workspace }}
+          include-workspaces: ${{ inputs.workspaces }}
+          exclude-workspaces: ${{ inputs.exclude-workspaces }}
 
       - name: Inject backstage workspaces from release manifest
         id: inject-backstage
