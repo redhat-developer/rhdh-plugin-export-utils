@@ -464,7 +464,10 @@ jobs:
                 continue
               fi
 
-              if [[ "${backstageVersion}" != "${minimalBackstageVersion}" && "${backstageVersion} ${minimalBackstageVersion}" == "$(echo $(semver ${backstageVersion} ${minimalBackstageVersion}))" ]]
+              # Same-minor patches are compatible in either direction (see
+              # backstage-version-compatible.sh: patch .z treated as equivalent),
+              # so only stop the walk on a strictly older MINOR line.
+              if [[ "${backstageVersion}" != "${minimalBackstageVersion}" && "${backstageVersion} ${minimalBackstageVersion}" == "$(echo $(semver ${backstageVersion} ${minimalBackstageVersion}))" ]] && ! backstage_versions_minor_match "${backstageVersion}" "${minimalBackstageVersion}"
               then
                 message "    Skipping published plugin ${packageName}@${version} and earlier: Backstage version ${backstageVersion} too old"
                 break
