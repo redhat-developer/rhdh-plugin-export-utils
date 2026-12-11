@@ -60,6 +60,12 @@ on:
         required: false
         default: false
 
+      lock-drift-only:
+        description: Only create pointer PRs for workspaces whose selection comes from the dependency-lock drift fallback (lock-only fixes such as security bumps that publish no version). Suppresses PRs for plain version advances — for unattended scheduled runs on release branches, where version updates stay a deliberate manual dispatch.
+        type: boolean
+        required: false
+        default: false
+
 jobs:
  
   prepare:
@@ -818,6 +824,22 @@ jobs:
             echo "workspace-keys=$(echo $workspaces | jq -c keys)" >> $GITHUB_OUTPUT
           fi
 
+      # Lock-drift-only mode has no npm candidates for the workspaces it
+      # targets, so the gather step drops them before the update matrix is
+      # built. The synthesize mode of the lock-drift action adds a minimal
+      # record for every mandatory include-scoped workspace with no
+      # candidates: identity from the overlay's own source.json and
+      # plugins-list.yaml. The drift resolver in the update job then
+      # decides whether the pointer needs a refresh.
+      - name: 'Synthesize scoped workspaces without published candidates'
+        uses: redhat-developer/rhdh-plugin-export-utils/lock-drift@main
+        with:
+          mode: synthesize
+          lock-drift-only: ${{ inputs.lock-drift-only }}
+          repo-root: ${{ github.workspace }}
+          include-workspaces: ${{ inputs.workspaces }}
+          exclude-workspaces: ${{ inputs.exclude-workspaces }}
+
       - name: Inject backstage workspaces from release manifest
         id: inject-backstage
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
@@ -1104,7 +1126,7 @@ jobs:
           echo workspace=$(echo "${workspace}" | jq -c) >> $GITHUB_OUTPUT
 
       - name: Get workspace Commit ID
-        id: get-workspace-commit-id        
+        id: get-workspace-commit-id
         shell: bash {0}
         env:
           INPUT_WORKSPACE: ${{ steps.get-workspace-json.outputs.workspace }}
@@ -1232,20 +1254,47 @@ jobs:
 
           echo "Workspace commit: ${workspaceCommit}"
           echo "workspace-commit=${workspaceCommit}" >> $GITHUB_OUTPUT
+
+      # Lock-only fixes (security or Dependabot yarn.lock bumps) publish no
+      # npm version, so the version-keyed selection above cannot see them:
+      # the change is a ghost to the npm-based discovery. The lock-drift
+      # action selects the last commit that touched the workspace's own
+      # yarn.lock — the minimal pointer move carrying the fix — and in
+      # lock-drift-only mode resets plain version advances to the current
+      # pin so unattended release-branch runs only ever create
+      # drift-driven PRs.
+      - name: Resolve lock drift
+        id: resolve-lock-drift
+        uses: redhat-developer/rhdh-plugin-export-utils/lock-drift@main
+        with:
+          workspace-json: ${{ steps.get-workspace-json.outputs.workspace }}
+          selected-commit: ${{ steps.get-workspace-commit-id.outputs.workspace-commit }}
+          overlay-repo: ${{ inputs.overlay-repo }}
+          lock-drift-only: ${{ inputs.lock-drift-only }}
           
       - name: Prepare to create PR if necessary
         id: prepare
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           INPUT_WORKSPACE: ${{ steps.get-workspace-json.outputs.workspace }}
-          INPUT_COMMIT_ID: ${{ steps.get-workspace-commit-id.outputs.workspace-commit }}
+          INPUT_COMMIT_ID: ${{ steps.resolve-lock-drift.outputs.workspace-commit }}
+          INPUT_DRIFT_BACKSTAGE: ${{ steps.resolve-lock-drift.outputs.drift-backstage-version }}
+          INPUT_DRIFT_SELECTED: ${{ steps.resolve-lock-drift.outputs.drift-selected }}
         with:
           script: |
             const workspaceJson = core.getInput('workspace');
             const workspace = JSON.parse(workspaceJson);
             core.setOutput('overlay-repo-branch-name', workspace.branch);
             core.setOutput('target-pr-branch-name', 'workspaces/${{ matrix.workspace }}');
-            core.setOutput('backstage-version', workspace.backstageVersion);
+            // When the lock-drift resolver selected the commit, the
+            // backstage version (and thus the PR metadata and the
+            // source.json repo-backstage-version) must describe the
+            // drift commit — NOT the version-keyed candidate, which
+            // may point at a main-lineage npm version with a
+            // completely different backstage line.
+            const driftBs = core.getInput('drift_backstage');
+            const driftSelected = core.getInput('drift_selected') === 'true';
+            core.setOutput('backstage-version', driftSelected && driftBs ? driftBs : workspace.backstageVersion);
             core.setOutput('match-type', workspace.matchType);
             core.setOutput('workspace-name', workspace.workspace);
             core.setOutput('workspace-commit', core.getInput('commit_id'));
