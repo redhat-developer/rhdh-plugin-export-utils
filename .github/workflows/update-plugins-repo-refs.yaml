@@ -1396,12 +1396,23 @@ jobs:
                   fi
                   oldBs=$(curl -fs "https://raw.githubusercontent.com/${repository}/${baselineRef}/${bsPath}" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
                   newBs=$(curl -fs "https://raw.githubusercontent.com/${repository}/${branchTip}/${bsPath}" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
-                  if [[ -z "${oldBs}" || -z "${newBs}" || "${oldBs}" == "${newBs}" ]]; then
+                  # The guard protects against moving a workspace ACROSS a
+                  # backstage line. Compare the tip's major.minor line with
+                  # the branch's target line, not with the pin's label: the
+                  # pinned ref may carry a stale or normalized label (e.g.
+                  # a pin cut from main at 1.57.x on a release branch whose
+                  # line is 1.54.x), and moving to a tip on the target line
+                  # is exactly the desired direction. Only a tip on a
+                  # NEWER line than the target is refused.
+                  targetBs=$(echo "${INPUT_WORKSPACE}" | jq -r '.targetBackstageVersion // empty')
+                  tipLine=$(echo "${newBs}" | cut -d. -f1,2)
+                  targetLine=$(echo "${targetBs}" | cut -d. -f1,2)
+                  if [[ -z "${newBs}" || -z "${targetBs}" || "${tipLine}" == "${targetLine}" ]]; then
                     workspaceCommit="${branchTip}"
                     lockDriftSelected="true"
-                    echo "::notice title=Dependency-lock drift::Workspace ${wsName}: selecting branch tip ${branchTip:0:10} (baseline ${baselineRef:0:10}) because the dependency lock changed without a backstage version move. Diff: https://github.com/${repository}/compare/${baselineRef}...${branchTip}"
+                    echo "::notice title=Dependency-lock drift::Workspace ${wsName}: selecting branch tip ${branchTip:0:10} (baseline ${baselineRef:0:10}) because the dependency lock changed without a backstage line move (pin ${oldBs:-?}, tip ${newBs:-?}, target ${targetBs:-?}). Diff: https://github.com/${repository}/compare/${baselineRef}...${branchTip}"
                   else
-                    echo "::warning title=Dependency-lock drift ignored::Workspace ${wsName}: lock changed but backstage moved (${oldBs} -> ${newBs}); left to compatibility-checked discovery."
+                    echo "::warning title=Dependency-lock drift ignored::Workspace ${wsName}: the branch tip is on a newer backstage line (${newBs}) than the branch target (${targetBs}); left to compatibility-checked discovery."
                   fi
                 fi
               fi
