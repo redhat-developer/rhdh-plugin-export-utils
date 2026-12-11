@@ -1,9 +1,16 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { spawnSync } from "node:child_process";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { isRecord } from "./misc-utils.ts";
 import { readSourceFile } from "./source.ts";
 import type { ModuleContext } from "./pipeline.ts";
+import {
+  createFakeSpawnSync,
+  type FakeCommandsConfig,
+  type TraceEntry,
+} from "./testing/fake-commands.ts";
 
 // ---------------------------------------------------------------------------
 // Fetch mocking
@@ -356,6 +363,72 @@ export function testInputOutputExpectations(
         }
         fixture.expectMatchesExpected();
       });
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// External command harness
+// ---------------------------------------------------------------------------
+
+/**
+ * Intercept the external commands a module spawns and record every
+ * invocation.
+ *
+ * Requires the test file to mock `node:child_process` with a `vi.fn()` in
+ * place of `spawnSync` (hoisted per test file):
+ *
+ * ```ts
+ * vi.mock("node:child_process", async (importOriginal) => {
+ *   const actual = await importOriginal<typeof import("node:child_process")>();
+ *   return { ...actual, spawnSync: vi.fn() };
+ * });
+ * ```
+ *
+ * This function programs that mock with the typed, in-process fakes from
+ * `lib/testing/fake-commands.ts` (`yarn`, `skopeo`, `podman`, and the shared
+ * export script), so no real command runs. Invocations are recorded as
+ * `{ tool, args, cwd }` entries — plus the export script's `INPUTS_*`
+ * environment — to an in-memory trace.
+ *
+ * When `fixtureDir` is given, the trace is compared against the fixture's
+ * `expected-commands.json` after the test, and a `commands-config.json` at
+ * the fixture root (outside the compared trees) configures failure modes via
+ * {@link FakeCommandsConfig}.
+ */
+export function setUpCommandHarness(fixture: ModuleFixture, fixtureDir?: string): void {
+  const configPath =
+    fixtureDir === undefined ? undefined : path.join(fixtureDir, "commands-config.json");
+  const rawConfig: unknown =
+    configPath !== undefined && fs.existsSync(configPath)
+      ? JSON.parse(fs.readFileSync(configPath, "utf8"))
+      : {};
+  const raw = isRecord(rawConfig) ? rawConfig : {};
+  const missing = Array.isArray(raw.missingAnnotation) ? raw.missingAnnotation : [];
+  const commands: FakeCommandsConfig = {
+    ...(typeof raw.failYarn === "string" ? { failYarn: raw.failYarn } : {}),
+    ...(typeof raw.failExport === "string" ? { failExport: raw.failExport } : {}),
+    missingAnnotation: missing.filter((value): value is string => typeof value === "string"),
+    ...(raw.failPodman === true ? { failPodman: true } : {}),
+    ...(raw.noSkopeo === true ? { noSkopeo: true } : {}),
+    ...(raw.mutateLockfileOnFocus === true ? { mutateLockfileOnFocus: true } : {}),
+  };
+  const trace: TraceEntry[] = [];
+
+  vi.mocked(spawnSync).mockReset();
+  vi.mocked(spawnSync).mockImplementation(
+    createFakeSpawnSync({ workspacePath: fixture.ctx.workspacePath, commands, trace }),
+  );
+
+  onTestFinished(() => {
+    try {
+      if (fixtureDir !== undefined) {
+        const expectedPath = path.join(fixtureDir, "expected-commands.json");
+        const expected: unknown = JSON.parse(fs.readFileSync(expectedPath, "utf8"));
+        expect(trace, "external command invocations in order").toEqual(expected);
+      }
+    } finally {
+      vi.mocked(spawnSync).mockReset();
     }
   });
 }

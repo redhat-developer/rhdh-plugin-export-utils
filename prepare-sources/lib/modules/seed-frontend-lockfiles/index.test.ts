@@ -1,19 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { loadFixture, makeTempDir, testInputOutputExpectations } from "../../test-utils.ts";
-import { getPluginType, run } from "./index.ts";
-
-vi.mock("node:child_process", () => ({
-  execFileSync: vi.fn(),
-}));
-
-import { execFileSync } from "node:child_process";
-
-beforeEach(() => {
-  vi.mocked(execFileSync).mockReset();
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  return { ...actual, spawnSync: vi.fn() };
 });
+
+import {
+  loadFixture,
+  makeTempDir,
+  setUpCommandHarness,
+  testInputOutputExpectations,
+} from "../../test-utils.ts";
+import { getPluginType, run } from "./index.ts";
 
 // ---------------------------------------------------------------------------
 // Unit tests for getPluginType
@@ -26,19 +26,19 @@ describe("getPluginType", () => {
 
   it("returns 'frontend' for frontend-plugin role", () => {
     using fixture = loadFixture(import.meta.dirname, "seeds-frontend-plugin-missing-lockfile");
-    const pkgPath = path.join(fixture.ctx.workspacePath, "plugins/my-frontend/package.json");
+    const pkgPath = `${fixture.ctx.workspacePath}/plugins/my-frontend/package.json`;
     expect(getPluginType(pkgPath)).toBe("frontend");
   });
 
   it("returns 'backend' for backend-plugin role", () => {
     using fixture = loadFixture(import.meta.dirname, "skips-backend-plugin-with-existing-lockfile");
-    const pkgPath = path.join(fixture.ctx.workspacePath, "plugins/my-backend/package.json");
+    const pkgPath = `${fixture.ctx.workspacePath}/plugins/my-backend/package.json`;
     expect(getPluginType(pkgPath)).toBe("backend");
   });
 
   it("returns 'none' for missing backstage field", () => {
     using fixture = loadFixture(import.meta.dirname, "skips-plugin-without-backstage-role");
-    const pkgPath = path.join(fixture.ctx.workspacePath, "plugins/some-lib/package.json");
+    const pkgPath = `${fixture.ctx.workspacePath}/plugins/some-lib/package.json`;
     expect(getPluginType(pkgPath)).toBe("none");
   });
 
@@ -78,6 +78,8 @@ describe("getPluginType", () => {
 /**
  * Fixture catalog (`__fixtures__/<name>/` — name doubles as the Vitest case title):
  *
+ * - `fails-when-yarn-install-fails` — frontend plugin whose lockfile gets
+ *   copied, then the install fails; the module throws with the yarn output
  * - `noop-when-no-dist-dynamic-dirs` — workspace has plugins but no
  *   dist-dynamic/ directories at all
  * - `seeds-frontend-and-skips-backend-in-mixed-workspace` — workspace with
@@ -94,15 +96,23 @@ describe("getPluginType", () => {
  *   field; treated as "none" and skipped
  * - `throws-when-workspace-lockfile-missing` — frontend plugin with
  *   dist-dynamic/ but no workspace yarn.lock; module throws
+ *
+ * Every fixture also asserts the yarn invocations against its
+ * `expected-commands.json` (see `setUpCommandHarness`): `spawnSync` is
+ * intercepted by an in-process mock, so no real Yarn runs and failure modes
+ * come from the fixture's `commands-config.json`.
  */
 describe("seed-frontend-lockfiles", () => {
-  testInputOutputExpectations(import.meta.dirname, run);
+  testInputOutputExpectations(import.meta.dirname, run, {
+    setup: (fixture, fixtureDir) => setUpCommandHarness(fixture, fixtureDir),
+  });
 
   it("logs seeding and skipping in a mixed workspace", async () => {
     using fixture = loadFixture(
       import.meta.dirname,
       "seeds-frontend-and-skips-backend-in-mixed-workspace",
     );
+    setUpCommandHarness(fixture);
     await run(fixture.ctx);
     expect(fixture.ctx.log).toHaveBeenCalledWith(
       expect.stringContaining("backend plugin, skipping"),
@@ -117,66 +127,23 @@ describe("seed-frontend-lockfiles", () => {
 
   it("logs when no dist-dynamic directories are found", async () => {
     using fixture = loadFixture(import.meta.dirname, "noop-when-no-dist-dynamic-dirs");
+    setUpCommandHarness(fixture);
     await run(fixture.ctx);
     expect(fixture.ctx.log).toHaveBeenCalledWith("no dist-dynamic directories found");
   });
 
-  it("invokes yarn install --no-immutable in the frontend dist-dynamic dir", async () => {
-    using fixture = loadFixture(import.meta.dirname, "seeds-frontend-plugin-missing-lockfile");
-    await run(fixture.ctx);
-    expect(execFileSync).toHaveBeenCalledTimes(1);
-    expect(execFileSync).toHaveBeenCalledWith("yarn", ["install", "--no-immutable"], {
-      cwd: path.join(fixture.ctx.workspacePath, "plugins/my-frontend/dist-dynamic"),
-      stdio: "pipe",
-    });
-  });
-
-  it("seeds only the frontend plugin in a mixed workspace", async () => {
-    using fixture = loadFixture(
-      import.meta.dirname,
-      "seeds-frontend-and-skips-backend-in-mixed-workspace",
+  it("throws with the yarn output when the install fails", async () => {
+    using fixture = loadFixture(import.meta.dirname, "fails-when-yarn-install-fails");
+    setUpCommandHarness(
+      fixture,
+      `${import.meta.dirname}/__fixtures__/fails-when-yarn-install-fails`,
     );
-    await run(fixture.ctx);
-    expect(execFileSync).toHaveBeenCalledTimes(1);
-    expect(execFileSync).toHaveBeenCalledWith("yarn", ["install", "--no-immutable"], {
-      cwd: path.join(fixture.ctx.workspacePath, "plugins/my-frontend/dist-dynamic"),
-      stdio: "pipe",
-    });
-  });
-
-  it.each([
-    "noop-when-no-dist-dynamic-dirs",
-    "skips-backend-plugin-with-existing-lockfile",
-    "skips-frontend-plugin-when-lockfile-already-exists",
-    "skips-plugin-without-backstage-role",
-  ])("does not invoke yarn when no seeding is needed (%s)", async (name) => {
-    using fixture = loadFixture(import.meta.dirname, name);
-    await run(fixture.ctx);
-    expect(execFileSync).not.toHaveBeenCalled();
-  });
-
-  it("does not invoke yarn when the workspace lockfile is missing", async () => {
-    using fixture = loadFixture(import.meta.dirname, "throws-when-workspace-lockfile-missing");
-    await expect(run(fixture.ctx)).rejects.toThrow(/workspace yarn\.lock not found/);
-    expect(execFileSync).not.toHaveBeenCalled();
-  });
-
-  it("throws when yarn install fails", async () => {
-    using fixture = loadFixture(import.meta.dirname, "seeds-frontend-plugin-missing-lockfile");
-    vi.mocked(execFileSync).mockImplementation(() => {
-      throw Object.assign(new Error("Command failed"), {
-        stderr: Buffer.from("some yarn error output"),
-        stdout: Buffer.from(""),
-      });
-    });
-    await expect(run(fixture.ctx)).rejects.toThrow(/yarn install failed/);
-  });
-
-  it("throws with message even when error has no stderr", async () => {
-    using fixture = loadFixture(import.meta.dirname, "seeds-frontend-plugin-missing-lockfile");
-    vi.mocked(execFileSync).mockImplementation(() => {
-      throw new Error("Command failed");
-    });
-    await expect(run(fixture.ctx)).rejects.toThrow(/yarn install failed/);
+    await expect(run(fixture.ctx)).rejects.toThrow(
+      "yarn install failed in plugins/my-frontend/dist-dynamic:\nfake yarn failure for: install --no-immutable",
+    );
+    // The lockfile was already copied when the install failed.
+    expect(vi.mocked(fixture.ctx.log).mock.calls.map((call) => call[0])).toContain(
+      "plugins/my-frontend: seeding dist-dynamic/yarn.lock",
+    );
   });
 });

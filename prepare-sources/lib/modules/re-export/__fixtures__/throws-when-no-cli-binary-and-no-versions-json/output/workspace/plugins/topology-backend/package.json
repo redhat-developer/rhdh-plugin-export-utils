@@ -1,0 +1,7 @@
+{
+  "name": "@fixtures/topology-backend",
+  "version": "1.4.2",
+  "backstage": {
+    "role": "backend-plugin"
+  }
+}
