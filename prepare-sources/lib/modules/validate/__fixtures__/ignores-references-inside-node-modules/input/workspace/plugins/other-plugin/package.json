@@ -1,0 +1,11 @@
+{
+  "name": "@example/other-plugin",
+  "version": "1.0.0",
+  "main": "src/index.ts",
+  "backstage": {
+    "role": "frontend-plugin"
+  },
+  "dependencies": {
+    "react": "^18.3.1"
+  }
+}
