@@ -655,6 +655,7 @@ jobs:
         env:
           INPUT_EXCLUDE_WORKSPACES: ${{ inputs.exclude-workspaces }}
           INPUT_WORKSPACES: ${{ inputs.workspaces }}
+          INPUT_LOCK_DRIFT_ONLY: ${{ inputs.lock-drift-only }}
         run: |
           if [[ "${{ inputs.debug }}" == "true" ]]
           then
@@ -803,6 +804,77 @@ jobs:
                 )
               ) | if length == 0 then null else . end
             ')
+          fi
+
+          # Lock-drift-only mode: workspaces with no published-candidate
+          # records must still reach the update matrix. Lock-only fixes (the
+          # target of this mode) publish no version, so version-keyed
+          # discovery drops them here — long before the drift fallback in
+          # the update job gets a chance to compare their pointers.
+          # Synthesize a minimal record from the overlay repository's own
+          # source.json; the update job's drift fallback then decides
+          # whether the pointer needs a refresh.
+
+          if [[ "${INPUT_LOCK_DRIFT_ONLY}" == "true" ]]; then
+            if [[ "$workspaces" == "null" ]]; then
+              workspaces="{}"
+            fi
+            synthCount=0
+            for synthBranch in $(jq -r 'keys[]' mandatory-workspaces.json 2>/dev/null); do
+              for synthWs in $(jq -r --arg b "${synthBranch}" '.[$b][]' mandatory-workspaces.json 2>/dev/null); do
+                synthKey="${synthBranch}__${synthWs}"
+                if [[ -f "workspaces/${synthWs}/source.json" ]] && ! echo "$workspaces" | jq -e --arg k "${synthKey}" 'has($k)' >/dev/null 2>&1; then
+                  # Apply the same include and exclude filters as the
+                  # candidate set, so the synthesis honors the run scope.
+                  if [[ -n "${INPUT_WORKSPACES}" ]]; then
+                    synthKeep=false
+                    for synthPat in ${includeWorkspaces}; do
+                      if [[ "${synthWs}" =~ ${synthPat} ]]; then
+                        synthKeep=true
+                        break
+                      fi
+                    done
+                    if [[ "${synthKeep}" == "false" ]]; then
+                      continue
+                    fi
+                  fi
+                  if [[ -n "${INPUT_EXCLUDE_WORKSPACES}" ]]; then
+                    for synthPat in ${INPUT_EXCLUDE_WORKSPACES}; do
+                      if [[ "${synthWs}" =~ ${synthPat} ]]; then
+                        continue 2
+                      fi
+                    done
+                  fi
+                  synthJson=$(cat "workspaces/${synthWs}/source.json")
+                  synthRepo=$(echo "${synthJson}" | jq -r '.repo' | sed 's|^https://github.com/||; s|\.git$||')
+                  synthRef=$(echo "${synthJson}" | jq -r '."repo-ref" // empty')
+                  synthFlat=$(echo "${synthJson}" | jq -r '."repo-flat" // false')
+                  if [[ -z "${synthRef}" ]]; then
+                    continue
+                  fi
+                  synthBsPath="workspaces/${synthWs}/backstage.json"
+                  if [[ "${synthFlat}" == "true" ]]; then
+                    synthBsPath="backstage.json"
+                  fi
+                  synthBackstage=$(curl -fs "https://raw.githubusercontent.com/${synthRepo}/${synthRef}/${synthBsPath}" 2>/dev/null | jq -r '.version // empty')
+                  synthTarget=$(jq -r --arg b "${synthBranch}" '.[$b] // empty' branch-versions.json 2>/dev/null)
+                  if [[ -z "${synthBackstage}" ]]; then
+                    synthBackstage="${synthTarget}"
+                  fi
+                  workspaces=$(echo "$workspaces" | jq \
+                    --arg k "${synthKey}" --arg ws "${synthWs}" --arg b "${synthBranch}" \
+                    --arg repo "${synthRepo}" --argjson flat "${synthFlat}" \
+                    --arg tv "${synthTarget}" --arg bv "${synthBackstage}" \
+                    '. + {($k): {workspace:$ws, branch:$b, backstageVersion:$bv, repo:$repo, flat:$flat, matchType:"exact", targetBackstageVersion:$tv, plugins:[]}}')
+                  synthCount=$((synthCount+1))
+                  echo "  lock-drift-only: added ${synthKey} (no published candidates in the backstage window)"
+                fi
+              done
+            done
+            echo "lock-drift-only: synthesized ${synthCount} workspace record(s) without published candidates"
+            if [[ "$(echo "$workspaces" | jq -r 'keys | length')" == "0" ]]; then
+              workspaces="null"
+            fi
           fi
 
           # Finally, prepare outputs for the next steps.
