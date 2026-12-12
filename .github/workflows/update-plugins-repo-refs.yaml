@@ -428,6 +428,43 @@ jobs:
 
           missingPackages=()
           publishedPlugins=()
+
+          # Branch-aware selection on release overlays branches whose source
+          # repo has the matching unified release branch (release-2.x layout):
+          # the overlays release-x.y branch must take plugin versions released
+          # from that source release branch, never a newer same-line version
+          # published from main. Legacy release-1.x overlays targets have no
+          # unified source branch; they keep their existing selection. When no
+          # matching source branch exists in the package's repo, no filtering
+          # is applied.
+          declare -A releaseSourceBranchCache=()
+          release_source_branch() {
+            local repo="$1" key="$1" result=""
+            if [[ -n "${releaseSourceBranchCache[${key}]+x}" ]]; then
+              echo "${releaseSourceBranchCache[${key}]}"
+              return
+            fi
+            if [[ "${INPUT_SINGLE_BRANCH}" =~ ^release-[2-9][0-9]*\.[0-9]+$ ]] && gh api "repos/${repo}/branches/${INPUT_SINGLE_BRANCH}" >/dev/null 2>&1
+            then
+              result="${INPUT_SINGLE_BRANCH}"
+            fi
+            releaseSourceBranchCache[${key}]="${result}"
+            echo "${result}"
+          }
+
+          # A commit "is on a branch" when the branch's tip is identical to it or
+          # descends from it (GitHub compare: status behind/identical). The check
+          # fails open so a transient API error never drops a valid release.
+          commit_on_branch() {
+            local repo="$1" commit="$2" branch="$3" status
+            if ! status=$(gh api "repos/${repo}/compare/${commit}...${branch}" --jq .status 2>/dev/null)
+            then
+              message "    Note: could not compare ${commit} with branch ${branch} in ${repo}; keeping the version"
+              return 0
+            fi
+            [[ "${status}" == "behind" || "${status}" == "identical" ]]
+          }
+
           processPackage() {
             local packageName=$1
             local searchForMissingPackages=$2
@@ -527,6 +564,15 @@ jobs:
               then
                 message "    Skipping published plugin ${packageName}@${version} and earlier: Backstage version ${backstageVersion} too old"
                 break
+              fi
+
+              # Branch-aware selection: keep only versions whose gitHead is
+              # part of the matching unified release branch's history.
+              releaseSourceBranchValue=$(release_source_branch "${gitRepo}")
+              if [[ -n "${releaseSourceBranchValue}" ]] && ! commit_on_branch "${gitRepo}" "${gitHead}" "${releaseSourceBranchValue}"
+              then
+                message "    Skipping published plugin ${packageName}@${version}: commit ${gitHead} is not on source branch ${releaseSourceBranchValue}"
+                continue
               fi
 
               # Missed-packages discovery: find sibling
