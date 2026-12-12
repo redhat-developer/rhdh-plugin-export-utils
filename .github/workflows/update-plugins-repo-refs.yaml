@@ -438,19 +438,15 @@ jobs:
           # matching source branch exists in the package's repo, no filtering
           # is applied.
           declare -A releaseSourceBranchCache=()
-          releaseSourceBranch() {
-            local repo="$1" key="$1"
+          release_source_branch() {
+            local repo="$1" key="$1" result=""
             if [[ -n "${releaseSourceBranchCache[${key}]+x}" ]]; then
               echo "${releaseSourceBranchCache[${key}]}"
               return
             fi
-            local result=""
-            if [[ "${INPUT_SINGLE_BRANCH}" =~ ^release-[2-9][0-9]*\.[0-9]+$ ]]
+            if [[ "${INPUT_SINGLE_BRANCH}" =~ ^release-[2-9][0-9]*\.[0-9]+$ ]] && gh api "repos/${repo}/branches/${INPUT_SINGLE_BRANCH}" >/dev/null 2>&1
             then
-              if gh api "repos/${repo}/branches/${INPUT_SINGLE_BRANCH}" >/dev/null 2>&1
-              then
-                result="${INPUT_SINGLE_BRANCH}"
-              fi
+              result="${INPUT_SINGLE_BRANCH}"
             fi
             releaseSourceBranchCache[${key}]="${result}"
             echo "${result}"
@@ -459,11 +455,11 @@ jobs:
           # A commit "is on a branch" when the branch's tip is identical to it or
           # descends from it (GitHub compare: status behind/identical). The check
           # fails open so a transient API error never drops a valid release.
-          commitOnBranch() {
-            local status
-            if ! status=$(gh api "repos/$1/compare/$2...$3" --jq .status 2>/dev/null)
+          commit_on_branch() {
+            local repo="$1" commit="$2" branch="$3" status
+            if ! status=$(gh api "repos/${repo}/compare/${commit}...${branch}" --jq .status 2>/dev/null)
             then
-              message "    Note: could not compare $2 with branch $3 in $1; keeping the version"
+              message "    Note: could not compare ${commit} with branch ${branch} in ${repo}; keeping the version"
               return 0
             fi
             [[ "${status}" == "behind" || "${status}" == "identical" ]]
@@ -572,8 +568,8 @@ jobs:
 
               # Branch-aware selection: keep only versions whose gitHead is
               # part of the matching unified release branch's history.
-              releaseSourceBranchValue=$(releaseSourceBranch "${gitRepo}")
-              if [[ -n "${releaseSourceBranchValue}" ]] && ! commitOnBranch "${gitRepo}" "${gitHead}" "${releaseSourceBranchValue}"
+              releaseSourceBranchValue=$(release_source_branch "${gitRepo}")
+              if [[ -n "${releaseSourceBranchValue}" ]] && ! commit_on_branch "${gitRepo}" "${gitHead}" "${releaseSourceBranchValue}"
               then
                 message "    Skipping published plugin ${packageName}@${version}: commit ${gitHead} is not on source branch ${releaseSourceBranchValue}"
                 continue
