@@ -23,21 +23,21 @@ node lib/cli.ts \
 
 ## Pipeline Modules
 
-| #   | Module                    | Purpose                                                                        | Status          |
-| --- | ------------------------- | ------------------------------------------------------------------------------ | --------------- |
-| 1   | `seed-frontend-lockfiles` | Seed `dist-dynamic/yarn.lock` for frontend plugins after the initial export    | Implemented     |
-| 2   | `make-self-contained`     | Merge repo-root `.yarn/` and `.yarnrc.yml` into the workspace (non-flat repos) | Implemented     |
-| 3   | `generate-manifests`      | Produce `manifest.json` and `backstage-manifest.json` for protocol resolution  | Implemented     |
-| 4   | `plugin-removal`          | Remove unsupported/community plugins and update `plugins-list.yaml`            | Implemented     |
-| 5   | `file-cleanup`            | Strip test files, mocks, stories, and dev-only artifacts                       | Implemented     |
-| 6   | `protocol-resolution`     | Resolve `workspace:^` and `backstage:^` protocols; generate `type-shims`       | Implemented     |
-| 7   | `package-cleanup`         | Remove infrastructure references and strip Yarn patches without dropping pins  | Implemented     |
-| 8   | `hermetic-prep`           | Remove `packageManager` and monorepo `postinstall` scripts for Konflux         | Implemented     |
-| 9   | `inject-build-tools`      | Add `rhdh-cli` as a `file:` devDependency for offline export                   | Implemented     |
-| 10  | `build`                   | Install dependencies, compile TypeScript, and run `yarn build:all`             | Implemented     |
-| 11  | `re-export`               | Re-export plugins, seed frontend lockfiles, extract OCI annotations            | Implemented     |
-| 12  | `validate`                | Compare initial-export vs. re-export to detect dependency drift                | Implemented     |
-| 13  | `construct-artifact`      | Bundle the validated workspace into an OCI artifact with annotations           | Implemented     |
+| #   | Module                    | Purpose                                                                        | Status      |
+| --- | ------------------------- | ------------------------------------------------------------------------------ | ----------- |
+| 1   | `seed-frontend-lockfiles` | Seed `dist-dynamic/yarn.lock` for frontend plugins after the initial export    | Implemented |
+| 2   | `make-self-contained`     | Merge repo-root `.yarn/` and `.yarnrc.yml` into the workspace (non-flat repos) | Implemented |
+| 3   | `generate-manifests`      | Produce `manifest.json` and `backstage-manifest.json` for protocol resolution  | Implemented |
+| 4   | `plugin-removal`          | Remove unsupported/community plugins and update `plugins-list.yaml`            | Implemented |
+| 5   | `file-cleanup`            | Strip test files, mocks, stories, and dev-only artifacts                       | Implemented |
+| 6   | `protocol-resolution`     | Resolve `workspace:^` and `backstage:^` protocols; generate `type-shims`       | Implemented |
+| 7   | `package-cleanup`         | Remove infrastructure references and strip Yarn patches without dropping pins  | Implemented |
+| 8   | `hermetic-prep`           | Remove `packageManager` and monorepo `postinstall` scripts for Konflux         | Implemented |
+| 9   | `inject-build-tools`      | Add `rhdh-cli` as a `file:` devDependency for offline export                   | Implemented |
+| 10  | `build`                   | Install dependencies, compile TypeScript, and run `yarn build:all`             | Implemented |
+| 11  | `re-export`               | Re-export plugins, seed frontend lockfiles, extract OCI annotations            | Implemented |
+| 12  | `validate`                | Compare initial-export vs. re-export to detect dependency drift                | Implemented |
+| 13  | `construct-artifact`      | Bundle the validated workspace into an OCI artifact with annotations           | Implemented |
 
 Each module performs an isolated transformation on the workspace directory in sequence. The only shared context (`ModuleContext`) carries the workspace path, overlay path, parsed `source.json`, and a name-prefixed logger. This makes each module independently testable and executable with fixture directories.
 

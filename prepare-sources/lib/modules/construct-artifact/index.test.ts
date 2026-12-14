@@ -172,6 +172,10 @@ describe("construct-artifact content", () => {
  * - `throws-when-plugin-annotations-missing-on-push` — registry configured
  *   but `.source-prep/plugin-annotations.json` absent
  * - `throws-when-plugins-list-missing` — staging rejects; no commands run
+ * - `throws-when-staging-a-symlink-in-a-package-tree` — a symlink under
+ *   `plugins/` is rejected during staging; no commands run
+ * - `throws-when-staging-a-symlinked-root-file` — a symlinked root file is
+ *   rejected during staging; no commands run
  *
  * The remaining fixtures (content-only, registry unset) also run here: the
  * push is skipped and `expected-commands.json` is `[]`.

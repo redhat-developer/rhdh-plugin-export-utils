@@ -1,4 +1,4 @@
-import type { ModuleContext, PipelineModule } from "./pipeline.ts";
+import type { PipelineModule } from "./pipeline.ts";
 import { run as seedFrontendLockfiles } from "./modules/seed-frontend-lockfiles/index.ts";
 import { run as hermeticPrep } from "./modules/hermetic-prep/index.ts";
 import { run as injectBuildTools } from "./modules/inject-build-tools/index.ts";
@@ -13,12 +13,7 @@ import { run as reExport } from "./modules/re-export/index.ts";
 import { run as validate } from "./modules/validate/index.ts";
 import { run as constructArtifact } from "./modules/construct-artifact/index.ts";
 
-function notImplemented(ctx: ModuleContext): Promise<void> {
-  ctx.log("not yet implemented");
-  return Promise.resolve();
-}
-
-/** Order is the contract. Replace `notImplemented` with a real module import when implementing. */
+/** Order is the contract. */
 export const MODULES: readonly PipelineModule[] = [
   { name: "seed-frontend-lockfiles", run: seedFrontendLockfiles },
   { name: "make-self-contained", run: makeSelfContained },

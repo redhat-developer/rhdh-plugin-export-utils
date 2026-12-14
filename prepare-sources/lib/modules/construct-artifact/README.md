@@ -118,15 +118,16 @@ pipeline).
 
 ## Error conditions
 
-| Condition                                        | Behavior                                |
-| ------------------------------------------------ | --------------------------------------- |
-| Filtered `plugins-list.yaml` missing in overlay  | Throw (artifact is unusable without it) |
-| Registry configured but annotations file missing | Throw                                   |
-| Annotations file not a JSON object of strings    | Throw                                   |
-| Registry configured but branch not detectable    | Throw (hints `OVERLAY_BRANCH`)          |
-| `REGISTRY_AUTH_FILE` set but file missing        | Throw                                   |
-| `oras push` fails                                | Throw with the command's stderr         |
-| `oras` not found on `PATH`                       | Throw (with install guidance)           |
+| Condition                                        | Behavior                                                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Filtered `plugins-list.yaml` missing in overlay  | Throw (artifact is unusable without it)                                                                       |
+| Registry configured but annotations file missing | Throw                                                                                                         |
+| Annotations file not a JSON object of strings    | Throw                                                                                                         |
+| Registry configured but branch not detectable    | Throw (hints `OVERLAY_BRANCH`)                                                                                |
+| `REGISTRY_AUTH_FILE` set but file missing        | Throw                                                                                                         |
+| `oras push` fails                                | Throw with the command's stderr                                                                               |
+| `oras` not found on `PATH`                       | Throw (with install guidance)                                                                                 |
+| Symlink encountered while staging                | Throw (following it could copy runner-local files into the artifact; skipping it would silently drop content) |
 
 ## Tests
 
