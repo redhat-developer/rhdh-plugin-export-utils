@@ -23,26 +23,29 @@ const DEFAULT_EXPORT_SCRIPT = path.resolve(
 
 /** A parsed `plugins-list.yaml` entry: plugin path plus optional export args. */
 export interface PluginsListEntry {
-  /** Full trimmed line as written in the list (what gets forwarded per plugin). */
-  rawLine: string;
-  /** Plugin path relative to the workspace root (text before the first `:`). */
+  /** Plugin folder path relative to the workspace root (text before the first `:`). */
   pluginPath: string;
+  /** Optional export CLI arguments (text after the first `:`, spaces trimmed). */
+  args: string;
 }
 
 /**
- * Parse `plugins-list.yaml` lines. Comment and blank lines are skipped; lines
- * may end with `:` and optional export CLI arguments, and the `:` is optional.
+ * Parse `plugins-list.yaml` lines. The `:` separates the plugin folder path
+ * from the optional export CLI arguments, so it may be omitted when there
+ * are none. Comment and blank lines are skipped. No YAML-style `- ` marker
+ * is stripped — a marker line resolves to a folder that does not exist and
+ * is skipped by the caller, mirroring the shared export script.
  */
 export function parsePluginsList(content: string): PluginsListEntry[] {
   const entries: PluginsListEntry[] = [];
   for (const line of content.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    const withoutMarker = trimmed.replace(/^-\s*/, "");
-    const colon = withoutMarker.indexOf(":");
-    const pluginPath = (colon === -1 ? withoutMarker : withoutMarker.slice(0, colon)).trim();
+    const colon = trimmed.indexOf(":");
+    const pluginPath = colon === -1 ? trimmed : trimmed.slice(0, colon);
+    const args = colon === -1 ? "" : trimmed.slice(colon + 1).trim();
     if (!pluginPath) continue;
-    entries.push({ rawLine: trimmed, pluginPath });
+    entries.push({ pluginPath, args });
   }
   return entries;
 }
@@ -141,14 +144,19 @@ interface CommandOptions {
  */
 /**
  * Parse `yarn workspaces list --json` output into a package name → location
- * map. Blank lines, the root entry (`location: "."`), and malformed records
- * are skipped.
+ * map. Blank lines, non-JSON lines, the root entry (`location: "."`), and
+ * malformed records are skipped.
  */
 export function parseWorkspacesList(output: string): Map<string, string> {
   const packageDirs = new Map<string, string>();
   for (const line of output.split("\n")) {
     if (!line.trim()) continue;
-    const record: unknown = JSON.parse(line);
+    let record: unknown;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
     if (!isRecord(record)) continue;
     const name = record.name;
     const location = record.location;
@@ -333,9 +341,11 @@ function focusedInstall(ctx: ModuleContext, pluginRelPath: string): void {
 
 /**
  * Invoke the shared export script for a single plugin and return the image
- * tags it published. The temp plugins file lives in the overlay directory so
- * the script's overlay-folder resolution (dirname of `INPUTS_PLUGINS_FILE`)
- * still points at the real overlay.
+ * tags it published. The temp plugins file carries the entry in canonical
+ * `path:args` form (the parser treats the `:` as optional, the script does
+ * not) and lives in the overlay directory so the script's overlay-folder
+ * resolution (dirname of `INPUTS_PLUGINS_FILE`) still points at the real
+ * overlay.
  */
 function runExportScript(
   ctx: ModuleContext,
@@ -345,7 +355,9 @@ function runExportScript(
   invocation: number,
 ): string[] {
   const tempPluginsFile = path.join(ctx.overlayPath, TEMP_PLUGINS_FILE);
-  fs.writeFileSync(tempPluginsFile, `${entry.rawLine}\n`);
+  const canonicalLine =
+    entry.args === "" ? `${entry.pluginPath}:` : `${entry.pluginPath}: ${entry.args}`;
+  fs.writeFileSync(tempPluginsFile, `${canonicalLine}\n`);
   try {
     const publishedFile = path.join(tempDir, `published-exports-${invocation}.txt`);
     execCapture(DEFAULT_EXPORT_SCRIPT, [], {
@@ -418,8 +430,13 @@ export async function run(ctx: ModuleContext): Promise<void> {
       ctx.log(`${entry.pluginPath}: exporting`);
       try {
         const tags = runExportScript(ctx, entry, cliEnv, tempDir, invocation);
-        imageTags.push(...tags);
-        ctx.log(`${entry.pluginPath}: exported`);
+        if (tags.length === 0) {
+          failures.push(`${entry.pluginPath} (no image published)`);
+          ctx.log(`${entry.pluginPath}: export published no image`);
+        } else {
+          imageTags.push(...tags);
+          ctx.log(`${entry.pluginPath}: exported`);
+        }
       } catch (cause) {
         failures.push(entry.pluginPath);
         ctx.log(`${entry.pluginPath}: export failed: ${errorMessage(cause)}`);
@@ -432,8 +449,10 @@ export async function run(ctx: ModuleContext): Promise<void> {
     ctx.log("seeding frontend lockfiles");
     await seedFrontendLockfiles(ctx);
 
+    // Duplicate plugins-list entries publish the same tag twice; inspect each
+    // tag once (the image is removed after extraction).
     const annotations: Record<string, string> = {};
-    for (const tag of imageTags) {
+    for (const tag of new Set(imageTags)) {
       const pluginName = pluginNameFromTag(tag);
       const manifest = execCapture("skopeo", ["inspect", "--raw", `containers-storage:${tag}`], {
         cwd: ws,
