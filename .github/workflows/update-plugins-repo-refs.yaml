@@ -453,8 +453,10 @@ jobs:
           }
 
           # A commit "is on a branch" when the branch's tip is identical to it or
-          # descends from it (GitHub compare: status behind/identical). The check
-          # fails open so a transient API error never drops a valid release.
+          # descends from it (GitHub compare basehead: compare/{commit}...{branch}
+          # describes the branch relative to the commit, so status is ahead when
+          # the commit is an ancestor of the branch tip). The check fails open so
+          # a transient API error never drops a valid release.
           commit_on_branch() {
             local repo="$1" commit="$2" branch="$3" status
             if ! status=$(gh api "repos/${repo}/compare/${commit}...${branch}" --jq .status 2>/dev/null)
@@ -462,7 +464,7 @@ jobs:
               message "    Note: could not compare ${commit} with branch ${branch} in ${repo}; keeping the version"
               return 0
             fi
-            [[ "${status}" == "behind" || "${status}" == "identical" ]]
+            [[ "${status}" == "ahead" || "${status}" == "identical" ]]
           }
 
           processPackage() {
