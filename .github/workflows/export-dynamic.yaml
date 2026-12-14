@@ -218,7 +218,7 @@ jobs:
           fetch-depth: 50
 
       - name: Override Sources
-        uses: redhat-developer/rhdh-plugin-export-utils/override-sources@main
+        uses: redhat-developer/rhdh-plugin-export-utils/override-sources@release-2.1
         with:
           overlay-root: ${{ github.workspace }}/overlay-repo/${{inputs.overlay-root}}
           workspace-root: source-repo/${{ inputs.plugins-root }}
@@ -331,7 +331,7 @@ jobs:
       - name: Export dynamic plugin packages
         if: ${{ success() }}
         id: export-dynamic
-        uses: redhat-developer/rhdh-plugin-export-utils/export-dynamic@main
+        uses: redhat-developer/rhdh-plugin-export-utils/export-dynamic@release-2.1
         with:
           plugins-root: source-repo/${{inputs.plugins-root}}
           plugins-file: ${{ github.workspace }}/overlay-repo/${{inputs.overlay-root}}/plugins-list.yaml
@@ -443,7 +443,7 @@ jobs:
       - name: Validate Catalog Metadata
         if: ${{ failure() || steps.export-dynamic.outputs.workspace-skipped-unchanged-since == 'false' }}
         id: validate-metadata
-        uses: redhat-developer/rhdh-plugin-export-utils/validate-metadata@main
+        uses: redhat-developer/rhdh-plugin-export-utils/validate-metadata@release-2.1
         with:
           overlay-root: ${{ github.workspace }}/overlay-repo/${{inputs.overlay-root}}
           plugins-root: ${{ github.workspace }}/source-repo/${{inputs.plugins-root}}
