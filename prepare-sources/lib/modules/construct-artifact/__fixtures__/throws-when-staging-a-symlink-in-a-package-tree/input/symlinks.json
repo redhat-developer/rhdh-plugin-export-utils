@@ -1,0 +1,3 @@
+[
+  { "path": "plugins/foo/link.json", "target": "../../../../../tmp/secret-target.txt" }
+]
