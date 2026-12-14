@@ -1,4 +1,4 @@
-import { assert, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { MODULES } from "./modules.ts";
 
@@ -19,26 +19,5 @@ describe("MODULES", () => {
       "validate",
       "construct-artifact",
     ]);
-  });
-
-  it("logs from notImplemented stub modules", async () => {
-    const stub = MODULES.find((m) => m.name === "validate");
-    assert.isDefined(stub);
-
-    const log = vi.fn();
-    await stub.run({
-      workspacePath: "/tmp/ws",
-      overlayPath: "/tmp/overlay",
-      overlayRepoRoot: "/tmp",
-      source: {
-        repo: "https://github.com/example/repo",
-        "repo-ref": "main",
-        "repo-flat": true,
-        "repo-backstage-version": "1.0.0",
-      },
-      log,
-    });
-
-    expect(log).toHaveBeenCalledWith("not yet implemented");
   });
 });

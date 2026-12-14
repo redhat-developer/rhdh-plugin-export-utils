@@ -22,6 +22,10 @@ import path from "node:path";
  * - `plugins/` and `packages/` source trees, minus build output and VCS data
  * - Inside any `dist-dynamic/`: only `package.json`, `yarn.lock`, and
  *   `embedded/<pkg>/package.json` (dynamic-plugin dependency metadata)
+ *
+ * Symlinks are rejected everywhere in the staged trees: following one could
+ * copy runner-local files into the pushed artifact, and skipping one would
+ * silently drop content.
  */
 
 /** Name of the package manifest file staged at every level it appears. */
@@ -67,6 +71,25 @@ interface CopyState {
   files: number;
 }
 
+function symlinkStagingError(src: string): Error {
+  return new Error(
+    `Symlink encountered while staging '${src}': the artifact content must be a real file tree`,
+  );
+}
+
+/**
+ * Reject a symlink entry from a directory listing. Dirents report the link's
+ * own type, so the check never follows the target.
+ */
+function assertEntryNotSymlink(entry: fs.Dirent, src: string): void {
+  if (entry.isSymbolicLink()) throw symlinkStagingError(src);
+}
+
+/** Reject a symlink at a known path, addressed by name rather than readdir. */
+function assertPathNotSymlink(src: string): void {
+  if (fs.lstatSync(src).isSymbolicLink()) throw symlinkStagingError(src);
+}
+
 /** Copy a file, creating parent directories as needed. */
 function copyFile(src: string, dest: string, state: CopyState): void {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -84,6 +107,7 @@ function copyDistDynamicPruned(srcDir: string, destDir: string, state: CopyState
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
     const src = path.join(srcDir, entry.name);
     const dest = path.join(destDir, entry.name);
+    assertEntryNotSymlink(entry, src);
     if (entry.isFile() && DIST_DYNAMIC_FILES.has(entry.name)) {
       copyFile(src, dest, state);
     } else if (entry.isDirectory() && entry.name === "embedded") {
@@ -95,9 +119,11 @@ function copyDistDynamicPruned(srcDir: string, destDir: string, state: CopyState
 /** Copy `embedded/<pkg>/package.json` — one metadata file per embedded package. */
 function copyEmbeddedMetadata(srcDir: string, destDir: string, state: CopyState): void {
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    assertEntryNotSymlink(entry, path.join(srcDir, entry.name));
     if (!entry.isDirectory()) continue;
     const pkgJson = path.join(srcDir, entry.name, PACKAGE_JSON_FILE);
     if (!fs.existsSync(pkgJson) || !fs.statSync(pkgJson).isFile()) continue;
+    assertPathNotSymlink(pkgJson);
     copyFile(pkgJson, path.join(destDir, entry.name, PACKAGE_JSON_FILE), state);
   }
 }
@@ -111,6 +137,7 @@ function copySourceTree(srcDir: string, destDir: string, state: CopyState): void
   for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
     const src = path.join(srcDir, entry.name);
     const dest = path.join(destDir, entry.name);
+    assertEntryNotSymlink(entry, src);
     if (entry.isDirectory()) {
       if (EXCLUDED_DIR_NAMES.has(entry.name)) continue;
       if (entry.name === "dist-dynamic") {
@@ -128,6 +155,7 @@ function copySourceTree(srcDir: string, destDir: string, state: CopyState): void
 function copyYarnDir(workspacePath: string, destDir: string, state: CopyState): void {
   const srcDir = path.join(workspacePath, ".yarn");
   if (!fs.existsSync(srcDir) || !fs.statSync(srcDir).isDirectory()) return;
+  assertPathNotSymlink(srcDir);
 
   const walk = (src: string, dest: string): void => {
     fs.mkdirSync(dest, { recursive: true });
@@ -136,6 +164,7 @@ function copyYarnDir(workspacePath: string, destDir: string, state: CopyState): 
       if (entry.isFile() && entry.name === "install-state.gz") continue;
       const entrySrc = path.join(src, entry.name);
       const entryDest = path.join(dest, entry.name);
+      assertEntryNotSymlink(entry, entrySrc);
       if (entry.isDirectory()) {
         walk(entrySrc, entryDest);
       } else {
@@ -160,6 +189,7 @@ export function buildArtifactTree(params: BuildArtifactTreeParams): void {
   for (const name of ROOT_FILES) {
     const src = path.join(params.workspacePath, name);
     if (fs.existsSync(src)) {
+      assertPathNotSymlink(src);
       copyFile(src, path.join(stagedWorkspace, name), state);
     }
   }
@@ -169,6 +199,7 @@ export function buildArtifactTree(params: BuildArtifactTreeParams): void {
   for (const root of PACKAGE_ROOTS) {
     const srcDir = path.join(params.workspacePath, root);
     if (!fs.existsSync(srcDir) || !fs.statSync(srcDir).isDirectory()) continue;
+    assertPathNotSymlink(srcDir);
     copySourceTree(srcDir, path.join(stagedWorkspace, root), state);
   }
 
@@ -176,6 +207,7 @@ export function buildArtifactTree(params: BuildArtifactTreeParams): void {
   if (!fs.existsSync(pluginsList)) {
     throw new Error(`Filtered plugins-list.yaml not found in overlay workspace: '${pluginsList}'`);
   }
+  assertPathNotSymlink(pluginsList);
   const stagedOverlay = path.join(
     params.destDir,
     "overlay-repo",
