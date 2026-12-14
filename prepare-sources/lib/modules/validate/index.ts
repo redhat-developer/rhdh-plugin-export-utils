@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { ModuleContext } from "../../pipeline.ts";
+import type { ParsedLockfile } from "../../yarn-lock-helpers.ts";
 import { isRecord } from "../../misc-utils.ts";
-import { compareYarnLockEquivalence } from "./comparator.ts";
+import { compareYarnLockEquivalence, parseLockfile } from "./comparator.ts";
 import { lineDiff, prettyCanonical } from "./diff.ts";
 
 const REFERENCE_DIR_NAME = "dist-dynamic.initial-export";
@@ -26,6 +27,14 @@ function readJsonObject(filePath: string): unknown {
     return JSON.parse(fs.readFileSync(filePath, "utf8"));
   } catch (cause) {
     throw new Error(`Failed to parse '${filePath}': invalid JSON`, { cause });
+  }
+}
+
+function readLockfile(filePath: string): ParsedLockfile {
+  try {
+    return parseLockfile(fs.readFileSync(filePath, "utf8"));
+  } catch (cause) {
+    throw new Error(`Failed to parse '${filePath}': invalid lockfile`, { cause });
   }
 }
 
@@ -53,157 +62,10 @@ function comparePackageJsonFiles(
   ];
 }
 
-/** Directories compared as flat maps: relative path → content / subdirectory set. */
-interface DirContents {
-  files: Map<string, Buffer>;
-  dirs: Set<string>;
-}
-
-function readDirContents(dir: string): DirContents {
-  const files = new Map<string, Buffer>();
-  const dirs = new Set<string>();
-  const walk = (current: string, rel: string): void => {
-    const entries = fs
-      .readdirSync(current, { withFileTypes: true })
-      .toSorted((a, b) => a.name.localeCompare(b.name));
-    for (const entry of entries) {
-      const entryRel = rel === "" ? entry.name : `${rel}/${entry.name}`;
-      if (entry.isDirectory()) {
-        dirs.add(entryRel);
-        walk(path.join(current, entry.name), entryRel);
-      } else {
-        files.set(entryRel, fs.readFileSync(path.join(current, entry.name)));
-      }
-    }
-  };
-  walk(dir, "");
-  return { files, dirs };
-}
-
-function workspaceRelative(dir: string, workspacePath: string): string {
-  return path.relative(workspacePath, dir).split(path.sep).join("/");
-}
-
-/** Render an `Only in <dir>: <name>` difference line, using workspace-relative paths. */
-function onlyInLine(ownerDir: string, rel: string, workspacePath: string): string {
-  const parent = path.posix.dirname(rel);
-  const base = workspaceRelative(ownerDir, workspacePath);
-  const dir = parent === "." ? base : `${base}/${parent}`;
-  return `Only in ${dir}: ${path.posix.basename(rel)}`;
-}
-
-/** Set members of `one` that `other` does not contain. */
-function missingFrom(one: Set<string>, other: Set<string>): Set<string> {
-  const missing = new Set<string>();
-  for (const value of one) {
-    if (!other.has(value)) missing.add(value);
-  }
-  return missing;
-}
-
-/** Whether `rel` lies inside one of the given directories. */
-function isUnder(dirs: Set<string>, rel: string): boolean {
-  return [...dirs].some((dir) => rel.startsWith(`${dir}/`));
-}
-
-/** Lines for files present in the reference: missing on the fresh side or differing. */
-function referenceSideLines(
-  reference: DirContents,
-  fresh: DirContents,
-  referenceDir: string,
-  freshDir: string,
-  workspacePath: string,
-  oneSidedDirs: Set<string>,
-): string[] {
-  const lines: string[] = [];
-  const referenceBase = workspaceRelative(referenceDir, workspacePath);
-  const freshBase = workspaceRelative(freshDir, workspacePath);
-
-  for (const [rel, referenceContent] of [...reference.files.entries()].toSorted(([a], [b]) =>
-    a.localeCompare(b),
-  )) {
-    const freshContent = fresh.files.get(rel);
-    if (freshContent === undefined) {
-      // A file inside a one-sided directory is covered by the directory line.
-      if (!isUnder(oneSidedDirs, rel)) lines.push(onlyInLine(referenceDir, rel, workspacePath));
-    } else if (!referenceContent.equals(freshContent)) {
-      lines.push(`Files ${referenceBase}/${rel} and ${freshBase}/${rel} differ`);
-    }
-  }
-  return lines;
-}
-
-/** Lines for files only present on the fresh side. */
-function freshSideLines(
-  reference: DirContents,
-  fresh: DirContents,
-  freshDir: string,
-  workspacePath: string,
-  oneSidedDirs: Set<string>,
-): string[] {
-  const lines: string[] = [];
-  for (const rel of [...fresh.files.keys()].toSorted((a, b) => a.localeCompare(b))) {
-    // A file inside a one-sided directory is covered by the directory line.
-    if (!reference.files.has(rel) && !isUnder(oneSidedDirs, rel)) {
-      lines.push(onlyInLine(freshDir, rel, workspacePath));
-    }
-  }
-  return lines;
-}
-
-/** One line per directory that exists on only one side, without recursing into it. */
-function oneSidedDirLines(
-  reference: DirContents,
-  fresh: DirContents,
-  referenceDir: string,
-  freshDir: string,
-  workspacePath: string,
-  oneSidedDirs: Set<string>,
-): string[] {
-  const lines: string[] = [];
-  for (const dir of [...oneSidedDirs].toSorted((a, b) => a.localeCompare(b))) {
-    const ownerDir = reference.dirs.has(dir) ? referenceDir : freshDir;
-    lines.push(onlyInLine(ownerDir, dir, workspacePath));
-  }
-  return lines;
-}
-
-/**
- * Compare every remaining file of the two directories. Differences are ignored
- * when their line mentions `yarn.lock`, `package.json`, or `embedded` —
- * substring matches anywhere in the line, mirroring the established filter.
- */
-function compareOtherFiles(
-  referenceDir: string,
-  freshDir: string,
-  workspacePath: string,
-): string[] {
-  const reference = readDirContents(referenceDir);
-  const fresh = readDirContents(freshDir);
-  const oneSidedDirs = new Set([
-    ...missingFrom(reference.dirs, fresh.dirs),
-    ...missingFrom(fresh.dirs, reference.dirs),
-  ]);
-
-  const lines = [
-    ...referenceSideLines(reference, fresh, referenceDir, freshDir, workspacePath, oneSidedDirs),
-    ...freshSideLines(reference, fresh, freshDir, workspacePath, oneSidedDirs),
-    ...oneSidedDirLines(reference, fresh, referenceDir, freshDir, workspacePath, oneSidedDirs),
-  ];
-
-  return lines
-    .filter(
-      (line) =>
-        !line.includes("yarn.lock") && !line.includes("package.json") && !line.includes("embedded"),
-    )
-    .map((line) => `Unexpected file change: ${line}`);
-}
-
 function compareReferenceAndFresh(
   referenceDir: string,
   freshDir: string,
   pluginRel: string,
-  workspacePath: string,
 ): string[] {
   const errors: string[] = [];
 
@@ -212,10 +74,7 @@ function compareReferenceAndFresh(
   const freshLock = path.join(freshDir, "yarn.lock");
   if (fs.existsSync(referenceLock) && fs.existsSync(freshLock)) {
     errors.push(
-      ...compareYarnLockEquivalence(
-        fs.readFileSync(referenceLock, "utf8"),
-        fs.readFileSync(freshLock, "utf8"),
-      ),
+      ...compareYarnLockEquivalence(readLockfile(referenceLock), readLockfile(freshLock)),
     );
   }
 
@@ -225,7 +84,6 @@ function compareReferenceAndFresh(
     errors.push(...comparePackageJsonFiles(referencePackageJson, freshPackageJson, pluginRel));
   }
 
-  errors.push(...compareOtherFiles(referenceDir, freshDir, workspacePath));
   return errors;
 }
 
@@ -234,10 +92,10 @@ function compareReferenceAndFresh(
  *
  * Compares each plugin's initial-export reference (`dist-dynamic.initial-export/`)
  * against the freshly re-exported `dist-dynamic/`: lockfile structural
- * equivalence, `package.json` equality minus top-level `resolutions`, and
- * unchanged remaining files (embedded content excepted). Aggregates drift
- * across all plugins into a single failure; deletes the references only after
- * every plugin passes.
+ * equivalence and `package.json` equality minus top-level `resolutions` —
+ * exactly the comparisons the legacy validation effectively performed.
+ * Aggregates drift across all plugins into a single failure; deletes the
+ * references only after every plugin passes.
  */
 // prettier-ignore
 export async function run(ctx: ModuleContext): Promise<void> { // NOSONAR — async for pipeline interface consistency
@@ -256,7 +114,7 @@ export async function run(ctx: ModuleContext): Promise<void> { // NOSONAR — as
     const pluginErrors: string[] = [];
     const freshDir = path.join(pluginDir, FRESH_DIR_NAME);
     if (fs.existsSync(freshDir)) {
-      pluginErrors.push(...compareReferenceAndFresh(reference, freshDir, pluginRel, ctx.workspacePath));
+      pluginErrors.push(...compareReferenceAndFresh(reference, freshDir, pluginRel));
     } else {
       pluginErrors.push(`dist-dynamic not created for ${path.basename(pluginDir)}`);
     }

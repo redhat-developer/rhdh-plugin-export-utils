@@ -4,6 +4,7 @@ import {
   packageNameFromDescriptor,
   splitDescriptorKey,
   type LockfileEntry,
+  type ParsedLockfile,
 } from "../../yarn-lock-helpers.ts";
 import { canonicalize, lineDiff } from "./diff.ts";
 
@@ -54,13 +55,17 @@ function stripChecksumAndResolution(entry: LockfileEntry): LockfileEntry {
   return rest;
 }
 
+/** Parse lockfile content — throws on malformed SYML. */
+export function parseLockfile(content: string): ParsedLockfile {
+  return parseSyml(content);
+}
+
 /**
  * Index a lockfile: resolved `name@version` → block and descriptor →
  * `name@version`. Later entries win, matching install-time key merges. Blocks
  * without a version are invisible to the comparison.
  */
-function indexLockfile(content: string): IndexedLockfile {
-  const lockfile = parseSyml(content);
+function indexLockfile(lockfile: ParsedLockfile): IndexedLockfile {
   const byNameVersion = new Map<string, IndexedBlock>();
   const specToNameVersion = new Map<string, string>();
 
@@ -155,7 +160,7 @@ function findDescriptorOwnershipErrors(
 
 /**
  * Structural equivalence check between the reference (initial export) and the
- * fresh (re-exported) lockfile content.
+ * fresh (re-exported) parsed lockfiles.
  *
  * Rules, in order — the first failing stage stops the comparison:
  *
@@ -171,17 +176,17 @@ function findDescriptorOwnershipErrors(
  * @returns Error lines; empty when the lockfiles are equivalent.
  */
 export function compareYarnLockEquivalence(
-  referenceContent: string,
-  freshContent: string,
+  reference: ParsedLockfile,
+  fresh: ParsedLockfile,
 ): string[] {
-  const reference = indexLockfile(referenceContent);
-  const fresh = indexLockfile(freshContent);
+  const referenceIndex = indexLockfile(reference);
+  const freshIndex = indexLockfile(fresh);
 
-  const resolvedSetErrors = findResolvedSetErrors(reference, fresh);
+  const resolvedSetErrors = findResolvedSetErrors(referenceIndex, freshIndex);
   if (resolvedSetErrors.length > 0) return resolvedSetErrors;
 
-  const blockBodyErrors = findBlockBodyErrors(reference, fresh);
+  const blockBodyErrors = findBlockBodyErrors(referenceIndex, freshIndex);
   if (blockBodyErrors.length > 0) return blockBodyErrors;
 
-  return findDescriptorOwnershipErrors(reference, fresh);
+  return findDescriptorOwnershipErrors(referenceIndex, freshIndex);
 }
