@@ -260,6 +260,22 @@ export function loadFixture(
   if (fs.existsSync(inputWorkspace))
     fs.cpSync(inputWorkspace, workspaceDir.path, { recursive: true });
 
+  // Fixtures must not commit symlinks: a repo consumed as a GitHub Action
+  // fails to extract when its tarball contains one. `input/symlinks.json`
+  // declares them as `{ path, target }` pairs relative to the workspace root
+  // and they are created here, in the temp copy.
+  const symlinkFile = path.join(fixtureDir, "input", "symlinks.json");
+  if (fs.existsSync(symlinkFile)) {
+    const symlinks: { path: string; target: string }[] = JSON.parse(
+      fs.readFileSync(symlinkFile, "utf8"),
+    );
+    for (const { path: relPath, target } of symlinks) {
+      const linkPath = path.join(workspaceDir.path, relPath);
+      fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+      fs.symlinkSync(target, linkPath, "file");
+    }
+  }
+
   const { overlayDir, overlayRootDir } = setUpOverlayDir(fixtureDir, name);
 
   const fixtureRootDir = path.join(fixtureDir, "root");
