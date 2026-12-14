@@ -35,15 +35,21 @@ import {
  * - `seeds-frontend-lockfile-after-re-export` — frontend plugin: the fresh
  *   `dist-dynamic/` gets its lockfile seeded after the export
  * - `re-exports-mixed-workspace-skipping-invalid-and-missing-entries` —
- *   comments, blank lines, a path-less `:` line, a colon-less entry, a missing
- *   folder, export args forwarding, `node_modules` exclusion from the rename,
- *   and workspace dependency traversal
+ *   comments, blank lines, a path-less `:` line, a YAML-style `- ` marker line
+ *   (not stripped — lands in the missing-folder skip), a missing folder,
+ *   export args forwarding, `node_modules` exclusion from the rename, and
+ *   workspace dependency traversal
  * - `falls-back-to-cli-version-from-versions-json` — no local CLI binary; the
  *   export script gets the CLI version from the overlays `versions.json`
  * - `focuses-type-shims-with-plugin` — `packages/type-shims` is included in
  *   the focused install; root tsconfig without `exclude`
  * - `tolerates-scoped-tsc-failures` — scoped tsc exits non-zero; the module
  *   logs and continues
+ * - `dedupes-image-tags-from-duplicate-entries` — the same plugin listed
+ *   twice exports twice but its image tag is inspected and removed once
+ * - `normalizes-colon-less-plugins-list-entry` — an entry without the
+ *   optional `:` (no CLI arguments) exports normally; the temp plugins file
+ *   carries the canonical `path:` form
  * - `noops-when-plugins-list-has-no-entries` — only comments in the list;
  *   nothing is renamed or exported
  * - `throws-when-plugins-list-is-missing` — no `plugins-list.yaml` in overlay
@@ -53,6 +59,8 @@ import {
  * - `throws-when-export-fails-and-continues-remaining-plugins` — first plugin
  *   fails, the second still exports, then the module throws listing the
  *   failure; seeding and annotations are skipped
+ * - `throws-when-export-publishes-no-image` — the export script exits 0 but
+ *   publishes no tag (silent skip); the zero-tag guard records the failure
  * - `throws-when-annotation-is-missing` — packaged image has no
  *   `io.backstage.dynamic-packages` annotation
  * - `throws-when-no-cli-binary-and-no-versions-json` — neither a local
@@ -114,20 +122,22 @@ describe("re-export", () => {
   });
 
   describe("parsePluginsList", () => {
-    it("parses paths, args, comments, blanks, list markers, and colon-less lines", () => {
+    it("splits at the first colon, treating the colon as optional without args", () => {
       const content = [
         "# comment",
         "",
         "plugins/foo: --ignore-version-check",
-        "- plugins/bar:",
+        "plugins/foo-no-args:",
         "plugins/no-colon",
+        "- plugins/bar:",
         ":",
         "   ",
       ].join("\n");
       expect(parsePluginsList(content)).toEqual([
-        { rawLine: "plugins/foo: --ignore-version-check", pluginPath: "plugins/foo" },
-        { rawLine: "- plugins/bar:", pluginPath: "plugins/bar" },
-        { rawLine: "plugins/no-colon", pluginPath: "plugins/no-colon" },
+        { pluginPath: "plugins/foo", args: "--ignore-version-check" },
+        { pluginPath: "plugins/foo-no-args", args: "" },
+        { pluginPath: "plugins/no-colon", args: "" },
+        { pluginPath: "- plugins/bar", args: "" },
       ]);
     });
   });
@@ -144,8 +154,9 @@ describe("re-export", () => {
       );
     });
 
-    it("skips non-object records and records with non-string fields", () => {
+    it("skips non-JSON lines, non-object records, and records with non-string fields", () => {
       const output = [
+        "a stray yarn warning line",
         "null",
         JSON.stringify({ name: 42, location: "plugins/plugin" }),
         JSON.stringify({ name: "@fixtures/plugin", location: ["plugins/plugin"] }),

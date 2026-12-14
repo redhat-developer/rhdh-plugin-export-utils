@@ -84,4 +84,50 @@ describe("fake-commands", () => {
     fs.writeFileSync(pluginsFile, "plugins/broken:\n");
     expect(() => fake(script, [], { cwd: tmp.path, env })).toThrow(/Invalid fixture package\.json/);
   });
+
+  it("treats a colon-less line as the whole path, like the script's sed", () => {
+    using tmp = makeTempDir();
+    fs.mkdirSync(path.join(tmp.path, "plugins", "roleless"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp.path, "plugins", "roleless", "package.json"),
+      JSON.stringify({ name: "@fixtures/roleless", version: "1.0.0" }),
+    );
+    const pluginsFile = path.join(tmp.path, "plugins-list.yaml");
+    fs.writeFileSync(pluginsFile, "plugins/roleless\n");
+    const published = path.join(tmp.path, "published.txt");
+    const { fake } = makeFake();
+    const result = fake(path.join(tmp.path, EXPORT_SCRIPT), [], {
+      cwd: tmp.path,
+      env: {
+        INPUTS_PLUGINS_FILE: pluginsFile,
+        INPUTS_IMAGE_REPOSITORY_PREFIX: "localhost/rhdh",
+        INPUTS_IMAGE_TAG_PREFIX: "",
+        PUBLISHED_EXPORTS_OUTPUT: published,
+      },
+    });
+    // The whole line lands in args as a stray CLI argument, which the real
+    // CLI ignores — the export still succeeds and publishes the tag.
+    expect(result.status).toBe(0);
+    expect(fs.readFileSync(published, "utf8")).toBe("localhost/rhdh/fixtures-roleless:1.0.0\n");
+  });
+
+  it("silently skips plugins whose folder is missing, like the script", () => {
+    using tmp = makeTempDir();
+    const pluginsFile = path.join(tmp.path, "plugins-list.yaml");
+    fs.writeFileSync(pluginsFile, "plugins/missing:\n");
+    const published = path.join(tmp.path, "published.txt");
+    const { fake } = makeFake();
+    const result = fake(path.join(tmp.path, EXPORT_SCRIPT), [], {
+      cwd: tmp.path,
+      env: {
+        INPUTS_PLUGINS_FILE: pluginsFile,
+        INPUTS_IMAGE_REPOSITORY_PREFIX: "localhost/rhdh",
+        INPUTS_IMAGE_TAG_PREFIX: "",
+        PUBLISHED_EXPORTS_OUTPUT: published,
+      },
+    });
+    expect(result.status).toBe(0);
+    expect(fs.readFileSync(published, "utf8")).toBe("");
+    expect(fs.existsSync(path.join(tmp.path, "plugins", "missing"))).toBe(false);
+  });
 });

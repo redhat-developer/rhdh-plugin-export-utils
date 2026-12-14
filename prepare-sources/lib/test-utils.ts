@@ -207,6 +207,41 @@ function dirAssertions(baseDir: string): DirAssertions {
  * @param name         Fixture subdirectory name under the fixtures dir.
  * @param fixturesDir  Subdirectory name containing fixtures (default: `__fixtures__`).
  */
+/**
+ * Set up the overlay temp dir for a fixture, honoring optional
+ * `input/overlay-root/` and `overlay-name` files (see `loadFixture`).
+ */
+function setUpOverlayDir(
+  fixtureDir: string,
+  name: string,
+): { overlayDir: TempDir; overlayRootDir: TempDir | undefined } {
+  const inputOverlay = path.join(fixtureDir, "input", "overlay");
+  const inputOverlayRoot = path.join(fixtureDir, "input", "overlay-root");
+  const overlayNameFile = path.join(fixtureDir, "overlay-name");
+  const overlayName = fs.existsSync(overlayNameFile)
+    ? fs.readFileSync(overlayNameFile, "utf8").trim()
+    : undefined;
+
+  if (overlayName === undefined && !fs.existsSync(inputOverlayRoot)) {
+    const overlayDir = makeTempDir();
+    if (fs.existsSync(inputOverlay)) fs.cpSync(inputOverlay, overlayDir.path, { recursive: true });
+    return { overlayDir, overlayRootDir: undefined };
+  }
+
+  if (overlayName !== undefined && !/^[\w-][\w.-]*$/.test(overlayName)) {
+    throw new Error(`invalid overlay-name in fixture ${name}: '${overlayName}'`);
+  }
+  const overlayRootDir = makeTempDir();
+  if (fs.existsSync(inputOverlayRoot)) {
+    fs.cpSync(inputOverlayRoot, overlayRootDir.path, { recursive: true });
+  }
+  // The overlay lives inside the root temp dir; disposal of the root cleans it.
+  const overlayPath = path.join(overlayRootDir.path, "workspaces", overlayName ?? name);
+  fs.mkdirSync(overlayPath, { recursive: true });
+  if (fs.existsSync(inputOverlay)) fs.cpSync(inputOverlay, overlayPath, { recursive: true });
+  return { overlayDir: { path: overlayPath, [Symbol.dispose]() {} }, overlayRootDir };
+}
+
 export function loadFixture(
   testDir: string,
   name: string,
@@ -218,8 +253,6 @@ export function loadFixture(
   }
 
   const workspaceDir = makeTempDir();
-  let overlayDir: TempDir;
-  let overlayRootDir: TempDir | undefined;
   let workspacePath = workspaceDir.path;
   let repoRootDir: TempDir | undefined;
 
@@ -227,29 +260,7 @@ export function loadFixture(
   if (fs.existsSync(inputWorkspace))
     fs.cpSync(inputWorkspace, workspaceDir.path, { recursive: true });
 
-  const inputOverlay = path.join(fixtureDir, "input", "overlay");
-  const inputOverlayRoot = path.join(fixtureDir, "input", "overlay-root");
-  const overlayNameFile = path.join(fixtureDir, "overlay-name");
-  const overlayName = fs.existsSync(overlayNameFile)
-    ? fs.readFileSync(overlayNameFile, "utf8").trim()
-    : undefined;
-
-  if (overlayName !== undefined || fs.existsSync(inputOverlayRoot)) {
-    if (overlayName !== undefined && !/^[\w-][\w.-]*$/.test(overlayName)) {
-      throw new Error(`invalid overlay-name in fixture ${name}: '${overlayName}'`);
-    }
-    overlayRootDir = makeTempDir();
-    if (fs.existsSync(inputOverlayRoot)) {
-      fs.cpSync(inputOverlayRoot, overlayRootDir.path, { recursive: true });
-    }
-    const overlayPath = path.join(overlayRootDir.path, "workspaces", overlayName ?? name);
-    fs.mkdirSync(overlayPath, { recursive: true });
-    if (fs.existsSync(inputOverlay)) fs.cpSync(inputOverlay, overlayPath, { recursive: true });
-    overlayDir = { path: overlayPath, [Symbol.dispose]() {} };
-  } else {
-    overlayDir = makeTempDir();
-    if (fs.existsSync(inputOverlay)) fs.cpSync(inputOverlay, overlayDir.path, { recursive: true });
-  }
+  const { overlayDir, overlayRootDir } = setUpOverlayDir(fixtureDir, name);
 
   const fixtureRootDir = path.join(fixtureDir, "root");
   if (fs.existsSync(fixtureRootDir)) {
@@ -293,6 +304,7 @@ export function loadFixture(
       }
 
       const expectedOverlay = path.join(outputDir, "overlay");
+      const inputOverlay = path.join(fixtureDir, "input", "overlay");
       if (fs.existsSync(expectedOverlay)) {
         overlay.expectMatchesDir(expectedOverlay);
       } else if (fs.existsSync(inputOverlay)) {
@@ -408,6 +420,7 @@ export function setUpCommandHarness(fixture: ModuleFixture, fixtureDir?: string)
   const commands: FakeCommandsConfig = {
     ...(typeof raw.failYarn === "string" ? { failYarn: raw.failYarn } : {}),
     ...(typeof raw.failExport === "string" ? { failExport: raw.failExport } : {}),
+    ...(typeof raw.skipExport === "string" ? { skipExport: raw.skipExport } : {}),
     missingAnnotation: missing.filter((value): value is string => typeof value === "string"),
     ...(raw.failPodman === true ? { failPodman: true } : {}),
     ...(raw.noSkopeo === true ? { noSkopeo: true } : {}),

@@ -9,6 +9,8 @@ export interface FakeCommandsConfig {
   failYarn?: string;
   /** Fake export script exits non-zero for plugins whose path starts with this. */
   failExport?: string;
+  /** Fake export script silently skips this plugin path (exit 0, no tag). */
+  skipExport?: string;
   /** Fake `skopeo` omits the annotation for these plugin names. */
   missingAnnotation?: string[];
   /** Fake `podman` exits non-zero. */
@@ -210,10 +212,23 @@ function fakeExportDynamic(
 ): FakeOutcome {
   const pluginsContent = fs.readFileSync(envString(env, "INPUTS_PLUGINS_FILE"), "utf8").trim();
   const colon = pluginsContent.indexOf(":");
+  // Sed-faithful: without a colon the whole line is both path and args (the
+  // module normalizes the temp file, so this cannot normally happen).
   const pluginPath = colon === -1 ? pluginsContent : pluginsContent.slice(0, colon);
+
+  // The script touches its output files before exporting anything.
+  const publishedFile = envString(env, "PUBLISHED_EXPORTS_OUTPUT");
+  fs.writeFileSync(publishedFile, "");
+
   const failExport = setup.commands.failExport;
   if (failExport !== undefined && pluginsContent.startsWith(failExport)) {
     return { status: 1, stdout: "", stderr: `fake export failure for: ${pluginPath}\n` };
+  }
+  if (setup.commands.skipExport === pluginPath) {
+    return { status: 0, stdout: "", stderr: "" }; // Silent skip: no tag published.
+  }
+  if (!fs.existsSync(path.join(cwd, pluginPath))) {
+    return { status: 0, stdout: "", stderr: "" }; // "Skip missing package folder".
   }
 
   const pkg = readPluginPackage(path.join(cwd, pluginPath, "package.json"));
@@ -233,7 +248,7 @@ function fakeExportDynamic(
   if (pkg.role.startsWith("backend")) {
     fs.writeFileSync(path.join(distDynamic, "yarn.lock"), `# fake lockfile for ${pkg.name}\n`);
   }
-  fs.writeFileSync(envString(env, "PUBLISHED_EXPORTS_OUTPUT"), `${tag}\n`);
+  fs.appendFileSync(publishedFile, `${tag}\n`);
   return { status: 0, stdout: "", stderr: "" };
 }
 

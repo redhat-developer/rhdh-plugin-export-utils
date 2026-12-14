@@ -23,9 +23,15 @@ attach authoritative dependency metadata to the prepared source artifact.
    `dist-dynamic.initial-export/`. This preserves the initial export as the
    comparison baseline and guarantees the re-export starts from clean
    directories.
-2. **Root install** — `yarn install --immutable` at the workspace root.
-3. **Per-plugin re-export** — for each entry of the (already filtered)
-   `plugins-list.yaml`, in list order:
+2. **Entry classification** — `plugins-list.yaml` lines split at the first `:`
+   into plugin path and optional export CLI arguments; the `:` may be omitted
+   when there are no arguments. Entries whose folder does not exist are
+   skipped (this is where YAML-style `- ` marker lines land — they are
+   deliberately not stripped). Accepted entries are written to the temp
+   plugins file in the canonical `path:args` form the shared export script
+   parses.
+3. **Root install** — `yarn install --immutable` at the workspace root.
+4. **Per-plugin re-export** — for each valid entry, in list order:
    - _Focused install_: `yarn workspaces focus` on the root package, the
      plugin, and `packages/type-shims` when present. Fails if the focus run
      modifies `yarn.lock`. Then a scoped `yarn tsc` run against a generated
@@ -37,12 +43,15 @@ attach authoritative dependency metadata to the prepared source artifact.
      (so the script's overlay-folder resolution still works; the real
      `plugins-list.yaml` is never touched). Images are packaged locally
      (`localhost/rhdh` prefix, never pushed) so their annotations can be read.
-4. **Frontend seeding** — frontend plugins get their fresh
+     An export that completes without publishing an image tag is recorded as
+     a failure — silent skips cannot lose a plugin.
+5. **Frontend seeding** — frontend plugins get their fresh
    `dist-dynamic/yarn.lock` seeded again (copied from the workspace lockfile
    and resolved), exactly as after the initial export.
-5. **Annotation extraction** — for each published image tag,
-   `skopeo inspect --raw containers-storage:<tag>` provides the
-   `io.backstage.dynamic-packages` value; results are consolidated into
+6. **Annotation extraction** — for each distinct published image tag
+   (duplicate list entries publish the same tag twice; each tag is inspected
+   and removed once), `skopeo inspect --raw containers-storage:<tag>` provides
+   the `io.backstage.dynamic-packages` value; results are consolidated into
    `.source-prep/plugin-annotations.json` and the local image is removed with
    `podman rmi` (best-effort).
 
@@ -98,23 +107,27 @@ prepared source artifact is assembled from explicitly declared paths, so no
 build output needs stripping here.
 
 **Failure handling.** A failing plugin export does not stop the remaining
-plugins — all are attempted, then one error lists every failure. Seeding and
-annotation extraction are skipped entirely when any export failed.
+plugins — all are attempted, then one error lists every failure with its
+reason. Seeding and annotation extraction are skipped entirely when any
+export failed.
 
 ## Error conditions
 
-| Condition                                     | Behavior                           |
-| --------------------------------------------- | ---------------------------------- |
-| `plugins-list.yaml` missing                   | Throw                              |
-| `dist-dynamic.initial-export/` already exists | Throw                              |
-| Root `yarn install --immutable` fails         | Throw with captured output         |
-| Focused install modifies `yarn.lock`          | Throw                              |
-| Scoped tsc reports errors                     | Tolerated (logged)                 |
-| Export script fails for a plugin              | Recorded; throws after all plugins |
-| A command cannot be executed (e.g. no skopeo) | Throw with the spawn error         |
-| Annotation missing after successful packaging | Throw                              |
-| `podman rmi` fails                            | Ignored (logged)                   |
-| Empty filtered plugins-list                   | No-op (logged)                     |
+| Condition                                      | Behavior                            |
+| ---------------------------------------------- | ----------------------------------- |
+| `plugins-list.yaml` missing                    | Throw                               |
+| Entry folder missing (incl. `- ` marker lines) | Skipped (logged)                    |
+| `dist-dynamic.initial-export/` already exists  | Throw                               |
+| Root `yarn install --immutable` fails          | Throw with captured output          |
+| Focused install modifies `yarn.lock`           | Throw                               |
+| Scoped tsc reports errors                      | Tolerated (logged)                  |
+| Export script fails for a plugin               | Recorded; throws after all plugins  |
+| Export publishes no image tag                  | Recorded failure; throws at the end |
+| A command cannot be executed (e.g. no skopeo)  | Throw with the spawn error          |
+| Annotation missing after successful packaging  | Throw                               |
+| `podman rmi` fails                             | Ignored (logged)                    |
+| Duplicate plugins-list entries                 | Exported per entry; tag deduped     |
+| Empty filtered plugins-list                    | No-op (logged)                      |
 
 ## Tests
 
