@@ -153,6 +153,17 @@ async function buildWorkspaceRecord(repoRoot, ws, branch, branchVersions) {
   if (!sourceInfo) {
     return null;
   }
+  // The backstage workspace (backstage/backstage) is owned by the
+  // release manifest injection step of the reusable workflow: it runs
+  // after this one and would skip its own injection when the record
+  // already exists. Synthesizing it here would pre-empt the manifest
+  // path and route the workspace through the drift resolver, which
+  // must never move it. Leave it to the manifest.
+  if (sourceInfo.repo === 'backstage/backstage') {
+    process.stdout.write(
+      `  lock-drift-only: skipping ${ws} on ${branch}: the release manifest owns the backstage workspace\n`);
+    return null;
+  }
   const backstage = await resolveBackstage(sourceInfo, ws, branchVersions, branch);
   const plugins = await resolvePlugins(repoRoot, ws, sourceInfo, backstage);
   if (plugins.length === 0) {

@@ -162,6 +162,20 @@ async function resolveWorkspace(workspace, selectedCommit, overlayRepo, lockDrif
                  pinnedRef: null };
   }
 
+  // The backstage workspace (backstage/backstage) is pinned by the
+  // release manifest injection, never by npm discovery. Its source
+  // repo has no same-named branch (the probe would fall back to
+  // master) and no root backstage.json, so neither the anti-downgrade
+  // baseline nor the same-line guard can apply: drift resolution would
+  // repoint it to an arbitrary master commit. Never resolve drift for
+  // it — return the pin so lock-drift-only suppression still applies.
+  if (repository === 'backstage/backstage') {
+    process.stdout.write(
+      `lock-drift: ${wsName} on ${wsBranch} is manifest-pinned (backstage/backstage); drift resolution skipped.\n`);
+    return { commit: selectedCommit, driftSelected: false, driftBackstage: '',
+                 pinnedRef };
+  }
+
   // The drift baseline is ALWAYS the pinned ref — what the overlay
   // actually ships today. The version-keyed selection may point at a
   // main-lineage npm gitHead that has nothing to do with the release
@@ -185,7 +199,19 @@ async function resolveWorkspace(workspace, selectedCommit, overlayRepo, lockDrif
   }
 
   const candidateBs = await backstageAtRef(repository, lockCommit, bsPath);
-  if (candidateBs && targetBs && backstageLine(candidateBs) !== backstageLine(targetBs)) {
+  // Fail closed: a drift selection must be able to prove its backstage
+  // line. A source without a readable backstage.json at the lock commit
+  // cannot prove compatibility (observed: flat repos without a root
+  // backstage.json), so the selection stays with version-keyed
+  // discovery instead of bypassing the same-line guard.
+  if (!candidateBs || !targetBs) {
+    annotate('warning', 'Dependency-lock drift ignored',
+      `${wsName}: cannot read a backstage version at the lock-changing commit (target ${targetBs || '?'}); ` +
+      `left to compatibility-checked discovery.`);
+    return { commit: selectedCommit, driftSelected: false, driftBackstage: '',
+                 pinnedRef };
+  }
+  if (backstageLine(candidateBs) !== backstageLine(targetBs)) {
     annotate('warning', 'Dependency-lock drift ignored',
       `${wsName}: the lock-changing commit is on a newer backstage line ` +
       `(${candidateBs}) than the branch target (${targetBs}); left to compatibility-checked discovery.`);

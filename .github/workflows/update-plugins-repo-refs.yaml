@@ -110,6 +110,7 @@ jobs:
           INPUT_ALLOW_WORKSPACE_ADDITION: ${{ inputs.allow-workspace-addition }}
           INPUT_VERBOSE: ${{ inputs.verbose }}
           INPUT_DEBUG: ${{ inputs.debug }}
+          INPUT_LOCK_DRIFT_ONLY: ${{ inputs.lock-drift-only }}
           GH_TOKEN: ${{ github.token }}
 
         run: |
@@ -207,6 +208,12 @@ jobs:
           # Whole-repository updates are main-only: when any watched branch is
           # a release branch, the run must be scoped to explicit workspaces
           # (workspace-path for a single workspace, or workspaces patterns).
+          # lock-drift-only runs are exempt from the scoping requirement:
+          # plain version advances are reset to the current pin, so an
+          # unattended whole-repository run can only ever produce
+          # dependency-lock drift PRs — and the Gather Workspaces step
+          # still restricts release branches to the mandatory
+          # supported/community workspaces.
           releaseBranches=""
           for overlayRepoBranch in "${!overlayRepoBranchToBackstageVersion[@]}"
           do
@@ -215,7 +222,7 @@ jobs:
               releaseBranches="${releaseBranches} ${overlayRepoBranch}"
             fi
           done
-          if [[ -n "${releaseBranches}" && "${INPUT_WORKSPACE_PATH}" == "" && "${INPUT_WORKSPACES}" == "" ]]
+          if [[ -n "${releaseBranches}" && "${INPUT_WORKSPACE_PATH}" == "" && "${INPUT_WORKSPACES}" == "" && "${INPUT_LOCK_DRIFT_ONLY}" != "true" ]]
           then
             message "ERROR: whole-repository updates are main-only, but this run targets release branches:${releaseBranches}"
             message "Scope the run with 'workspace-path' (single workspace) or 'workspaces' (workspace name patterns), or set single-branch to main."
