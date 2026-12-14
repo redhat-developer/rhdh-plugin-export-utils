@@ -23,6 +23,13 @@ runs:
         run-install: |
           args: ['--prod']
 
+    # construct-artifact (RHIDP-15845) pushes the prepared sources with oras,
+    # resolved from PATH only. GitHub-hosted ubuntu-24.04+ runners no longer
+    # ship oras, so install it here — this also covers standalone uses of the
+    # action, not just the export-dynamic workflow.
+    - name: Install oras
+      uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+
     - name: Prepare sources
       shell: bash
       working-directory: ${{ github.action_path }}
