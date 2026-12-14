@@ -246,6 +246,46 @@ function applySuppression(result, lockDriftOnly, wsName) {
   return result;
 }
 
+/**
+ * Refresh the workspace record's plugin versions at the final commit.
+ * create-pr-if-necessary syncs catalog metadata from these versions:
+ * a synthesized record carries the versions read at the PIN, and a
+ * drift selection moves the pointer without publishing a version, so
+ * without this refresh the metadata keeps describing the old source
+ * and publish-time metadata validation fails whenever the drift
+ * commit crosses a version boundary. gitHead is set to the selected
+ * commit so the record always describes what source.json will pin.
+ * A per-plugin read failure keeps the existing entry (fail-open);
+ * the next run retries.
+ */
+async function refreshPluginsAtCommit(record, commit) {
+  if (!commit || !Array.isArray(record.plugins) || record.plugins.length === 0) {
+    return record;
+  }
+  const repository = safeRepoId(record.repo);
+  if (!repository) {
+    return record;
+  }
+  const plugins = await Promise.all(record.plugins.map(async (p) => {
+    if (!p || !p.directory) {
+      return p;
+    }
+    const pkgText = await fetchText(`${RAW}/${repository}/${commit}/${p.directory}/package.json`);
+    if (pkgText) {
+      try {
+        const version = JSON.parse(pkgText).version;
+        if (version) {
+          return { ...p, version, gitHead: commit };
+        }
+      } catch {
+        // fall through to the existing entry
+      }
+    }
+    return p;
+  }));
+  return { ...record, plugins };
+}
+
 // ---- entry point ----
 
 const workspace = JSON.parse(process.env.INPUT_WORKSPACE || '{}');
@@ -260,11 +300,15 @@ try {
   }
   const resolved = await resolveWorkspace(workspace, selectedCommit, overlayId, lockDriftOnly);
   const final = applySuppression(resolved, lockDriftOnly, workspace.workspace || '?');
+  const refreshed = await refreshPluginsAtCommit(workspace, final.commit);
 
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `workspace-commit=${final.commit || ''}\n`);
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `drift-selected=${final.driftSelected}\n`);
     fs.appendFileSync(process.env.GITHUB_OUTPUT, `drift-backstage-version=${final.driftBackstage || ''}\n`);
+    // Single-line JSON: the record create-pr will pin must describe the
+    // selected commit (see refreshPluginsAtCommit).
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `workspace-json=${JSON.stringify(refreshed)}\n`);
   }
 } catch (err) {
   annotate('error', 'Resolve lock drift', err.stack || String(err));

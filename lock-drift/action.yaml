@@ -66,6 +66,9 @@ outputs:
   drift-selected:
     description: 'true when the selection came from the lock-drift path (resolve mode)'
     value: ${{ steps.run.outputs.drift-selected }}
+  workspace-json:
+    description: 'Workspace record refreshed at the selected commit: plugins[].version and gitHead describe what source.json will pin, so create-pr keeps catalog metadata in sync (resolve mode)'
+    value: ${{ steps.run.outputs.workspace-json }}
 runs:
   using: composite
   steps:

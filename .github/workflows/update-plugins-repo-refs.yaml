@@ -1287,10 +1287,22 @@ jobs:
           INPUT_COMMIT_ID: ${{ steps.resolve-lock-drift.outputs.workspace-commit }}
           INPUT_DRIFT_BACKSTAGE: ${{ steps.resolve-lock-drift.outputs.drift-backstage-version }}
           INPUT_DRIFT_SELECTED: ${{ steps.resolve-lock-drift.outputs.drift-selected }}
+          INPUT_WORKSPACE_RESOLVED: ${{ steps.resolve-lock-drift.outputs.workspace-json }}
         with:
           script: |
             const workspaceJson = core.getInput('workspace');
             const workspace = JSON.parse(workspaceJson);
+            // The lock-drift resolver refreshes the record's plugin
+            // versions at the selected commit: a synthesized record
+            // carries the versions read at the PIN, and a drift
+            // selection moves the pointer without publishing a
+            // version. create-pr syncs catalog metadata from these
+            // versions, so without the refresh the metadata would keep
+            // describing the old source and publish-time validation
+            // would fail when the drift commit crosses a version
+            // boundary.
+            const resolvedJson = core.getInput('workspace_resolved');
+            const record = resolvedJson ? JSON.parse(resolvedJson) : workspace;
             core.setOutput('overlay-repo-branch-name', workspace.branch);
             core.setOutput('target-pr-branch-name', 'workspaces/${{ matrix.workspace }}');
             // When the lock-drift resolver selected the commit, the
@@ -1307,8 +1319,8 @@ jobs:
             core.setOutput('workspace-commit', core.getInput('commit_id'));
             core.setOutput('plugins-repo', workspace.repo);
             core.setOutput('plugins-repo-flat', workspace.flat);
-            core.setOutput('plugin-directories', workspace.plugins.map((plugin) => plugin.directory).join('\n'));
-            core.setOutput('workspace-json', workspaceJson);
+            core.setOutput('plugin-directories', record.plugins.map((plugin) => plugin.directory).join('\n'));
+            core.setOutput('workspace-json', JSON.stringify(record));
             return {};
 
       - name: Create PR if necessary
