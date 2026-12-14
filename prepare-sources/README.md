@@ -36,7 +36,7 @@ node lib/cli.ts \
 | 9   | `inject-build-tools`      | Add `rhdh-cli` as a `file:` devDependency for offline export                   | Implemented     |
 | 10  | `build`                   | Install dependencies, compile TypeScript, and run `yarn build:all`             | Implemented     |
 | 11  | `re-export`               | Re-export plugins, seed frontend lockfiles, extract OCI annotations            | Implemented     |
-| 12  | `validate`                | Compare initial-export vs. re-export to detect dependency drift                | Not implemented |
+| 12  | `validate`                | Compare initial-export vs. re-export to detect dependency drift                | Implemented     |
 | 13  | `construct-artifact`      | Bundle the validated workspace into an OCI artifact with annotations           | Not implemented |
 
 Each module performs an isolated transformation on the workspace directory in sequence. The only shared context (`ModuleContext`) carries the workspace path, overlay path, parsed `source.json`, and a name-prefixed logger. This makes each module independently testable and executable with fixture directories.

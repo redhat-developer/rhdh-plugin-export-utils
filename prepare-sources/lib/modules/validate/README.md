@@ -30,9 +30,14 @@ inside `node_modules/` are ignored):
    match — Yarn merges combined keys during install.
 2. **`package.json` equality** — compared with the top-level `resolutions`
    field removed (a build-time pinning artifact of the first export).
-3. **Remaining files** — the two directories must not differ in any other
-   file, except under `embedded/` (repacking embedded packages changes
-   checksums).
+
+Only `yarn.lock` and `package.json` are compared — exactly the comparisons the
+legacy validation effectively performed. Its remaining-files check ran on trees
+the export script had already reduced to `embedded/`, `package.json`, and
+`yarn.lock`, so it could never report anything; this pipeline's trees are not
+scrubbed (`node_modules/`, `.yarn/`, and built bundles stay in
+`dist-dynamic/`), so re-implementing that walk would compare files the old
+flow never compared.
 
 A plugin whose fresh `dist-dynamic/` is missing fails. Plugins without a
 reference directory are not validated. When every plugin passes, all reference
@@ -54,15 +59,8 @@ the module throws one aggregated report listing every drift line.
 ## Non-obvious behavior
 
 **Compared files may be absent.** Each of the two file checks runs only when
-the file exists on both sides, and a missing `yarn.lock` or `package.json` is
-also invisible to the remaining-files check. This mirrors the established
-validation semantics — in a healthy pipeline both exports always produce both
-files.
-
-**Substring filters.** A remaining-file difference is ignored when its path
-mentions `yarn.lock`, `package.json`, or `embedded` — anywhere in the path,
-not only as the file name. One-sided directories are reported once, without
-recursing into their contents.
+the file exists on both sides. This mirrors the established validation
+semantics — in a healthy pipeline both exports always produce both files.
 
 **Lockfile parsing.** Lockfiles are parsed with the shared `@yarnpkg/parsers`
 helpers; block bodies are compared as full parsed entries — every field,
@@ -76,12 +74,12 @@ never assumed stale — the module validates whatever it finds.
 
 ## Error conditions
 
-| Condition                                        | Behavior                      |
-| ------------------------------------------------ | ----------------------------- |
-| No reference directories                         | No-op (logged)                |
-| Reference without fresh `dist-dynamic/`          | Throw (aggregated)            |
-| Lockfile / `package.json` / remaining-file drift | Throw (aggregated, refs kept) |
-| Unparseable `package.json` or lockfile           | Throw with the file path      |
+| Condition                               | Behavior                      |
+| --------------------------------------- | ----------------------------- |
+| No reference directories                | No-op (logged)                |
+| Reference without fresh `dist-dynamic/` | Throw (aggregated)            |
+| Lockfile / `package.json` drift         | Throw (aggregated, refs kept) |
+| Unparseable `package.json` or lockfile  | Throw with the file path      |
 
 ## Tests
 

@@ -1,8 +1,0 @@
-{
-  "name": "@example/good-plugin",
-  "version": "1.0.0",
-  "main": "src/index.ts",
-  "backstage": {
-    "role": "backend-plugin"
-  }
-}
