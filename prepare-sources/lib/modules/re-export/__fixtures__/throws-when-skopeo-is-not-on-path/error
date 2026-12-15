@@ -1,1 +1,1 @@
-Failed to execute 'skopeo': spawnSync skopeo ENOENT
+No io.backstage.dynamic-packages annotation for image localhost/rhdh/fixtures-topology-backend:1.4.2

@@ -79,6 +79,25 @@ function generateWorkspaceManifest(ctx: ModuleContext): WorkspaceManifest {
 }
 
 /**
+ * Normalize the `workspaces` field of a root package.json: the array form
+ * (`"workspaces": ["packages/*"]`), the object form
+ * (`"workspaces": { "packages": ["packages/*"] }` — used by yarn workspaces),
+ * or a single glob string. Unrecognized shapes match nothing.
+ */
+export function normalizeWorkspacePatterns(workspaces: unknown): string[] {
+  if (Array.isArray(workspaces)) {
+    return workspaces.filter((pattern): pattern is string => typeof pattern === "string");
+  }
+  if (isRecord(workspaces) && Array.isArray(workspaces.packages)) {
+    return workspaces.packages.filter((pattern): pattern is string => typeof pattern === "string");
+  }
+  if (typeof workspaces === "string") {
+    return [workspaces];
+  }
+  return [];
+}
+
+/**
  * Discover workspace package.json files using the `workspaces` field from
  * the root package.json, filtered to exclude build output directories.
  * For flat repos (no `workspaces` field), returns just the root.
@@ -88,7 +107,7 @@ export function findWorkspacePackageJsonFiles(workspacePath: string): string[] {
   if (!fs.existsSync(rootPkgPath)) return [];
 
   const rootPkg = JSON.parse(fs.readFileSync(rootPkgPath, "utf8"));
-  const patterns: string[] = rootPkg.workspaces ?? [];
+  const patterns: string[] = normalizeWorkspacePatterns(rootPkg.workspaces);
   const results = [rootPkgPath];
 
   for (const pattern of patterns) {

@@ -64,5 +64,36 @@
       "containers-storage:localhost/rhdh/fixtures-broken-plugin:1.0.0"
     ],
     "cwd": "."
+  },
+  {
+    "tool": "skopeo",
+    "args": [
+      "inspect",
+      "--raw",
+      "docker-daemon:localhost/rhdh/fixtures-broken-plugin:1.0.0"
+    ],
+    "cwd": "."
+  },
+  {
+    "tool": "podman",
+    "args": [
+      "image",
+      "inspect",
+      "--format",
+      "{{index .Annotations \"io.backstage.dynamic-packages\"}}",
+      "localhost/rhdh/fixtures-broken-plugin:1.0.0"
+    ],
+    "cwd": "."
+  },
+  {
+    "tool": "podman",
+    "args": [
+      "image",
+      "inspect",
+      "--format",
+      "{{index .Config.Labels \"io.backstage.dynamic-packages\"}}",
+      "localhost/rhdh/fixtures-broken-plugin:1.0.0"
+    ],
+    "cwd": "."
   }
 ]

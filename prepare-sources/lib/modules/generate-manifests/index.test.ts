@@ -16,6 +16,7 @@ import {
   findWorkspacePackageJsonFiles,
   getBackstageVersion,
   normalizeBin,
+  normalizeWorkspacePatterns,
 } from "./index.ts";
 
 afterEach(() => {
@@ -320,6 +321,31 @@ describe("findWorkspacePackageJsonFiles", () => {
     expect(files).toHaveLength(3);
   });
 
+  it("handles yarn object-form workspaces ({ packages: [...] })", () => {
+    using fixture = loadFixture(import.meta.dirname, "monorepo-no-backstage");
+    const wp = fixture.ctx.workspacePath;
+    writeJsonFile(path.join(wp, "package.json"), {
+      name: "@test/workspace-root",
+      version: "1.0.0",
+      private: true,
+      workspaces: { packages: ["plugins/*"] },
+    });
+    const files = findWorkspacePackageJsonFiles(wp);
+    expect(files).toHaveLength(3);
+  });
+
+  it("falls back to root-only for unrecognized workspaces shapes", () => {
+    using fixture = loadFixture(import.meta.dirname, "monorepo-no-backstage");
+    const wp = fixture.ctx.workspacePath;
+    writeJsonFile(path.join(wp, "package.json"), {
+      name: "@test/workspace-root",
+      version: "1.0.0",
+      private: true,
+      workspaces: { nope: 42 },
+    });
+    expect(findWorkspacePackageJsonFiles(wp)).toHaveLength(1);
+  });
+
   it("handles edge cases: missing root, dist-dynamic exclusion, empty glob match", () => {
     using fixture = loadFixture(import.meta.dirname, "monorepo-no-backstage");
     const wp = fixture.ctx.workspacePath;
@@ -338,6 +364,23 @@ describe("findWorkspacePackageJsonFiles", () => {
 
     fs.unlinkSync(path.join(wp, "package.json"));
     expect(findWorkspacePackageJsonFiles(wp)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Unit tests for normalizeWorkspacePatterns
+// ---------------------------------------------------------------------------
+
+describe("normalizeWorkspacePatterns", () => {
+  it("normalizes every documented workspaces shape", () => {
+    expect(normalizeWorkspacePatterns(["packages/*", 42, "plugins/*"])).toEqual([
+      "packages/*",
+      "plugins/*",
+    ]);
+    expect(normalizeWorkspacePatterns({ packages: ["packages/*", 42] })).toEqual(["packages/*"]);
+    expect(normalizeWorkspacePatterns("packages/*")).toEqual(["packages/*"]);
+    expect(normalizeWorkspacePatterns(undefined)).toEqual([]);
+    expect(normalizeWorkspacePatterns(42)).toEqual([]);
   });
 });
 

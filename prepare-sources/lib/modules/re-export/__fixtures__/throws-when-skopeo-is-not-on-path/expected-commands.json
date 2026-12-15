@@ -55,5 +55,27 @@
       "INPUTS_CLI_PACKAGE": "",
       "INPUTS_PLUGINS_FILE_CONTENT": "plugins/topology-backend:\n"
     }
+  },
+  {
+    "tool": "podman",
+    "args": [
+      "image",
+      "inspect",
+      "--format",
+      "{{index .Annotations \"io.backstage.dynamic-packages\"}}",
+      "localhost/rhdh/fixtures-topology-backend:1.4.2"
+    ],
+    "cwd": "."
+  },
+  {
+    "tool": "podman",
+    "args": [
+      "image",
+      "inspect",
+      "--format",
+      "{{index .Config.Labels \"io.backstage.dynamic-packages\"}}",
+      "localhost/rhdh/fixtures-topology-backend:1.4.2"
+    ],
+    "cwd": "."
   }
 ]

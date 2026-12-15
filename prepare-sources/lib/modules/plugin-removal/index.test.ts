@@ -141,6 +141,17 @@ describe("removeInfrastructureDirs", () => {
     removeInfrastructureDirs(tmp.path, log);
     expect(fs.existsSync(path.join(outside.path, "secret.txt"))).toBe(true);
   });
+
+  it("skips vanished or dangling node_modules matches instead of failing", () => {
+    using tmp = makeTempDir();
+    // A dangling symlink: glob yields it, but stat resolves to ENOENT — the
+    // same code path as a nested match whose parent was removed earlier in
+    // the same removal loop.
+    fs.symlinkSync(path.join(tmp.path, "does-not-exist"), path.join(tmp.path, "node_modules"));
+    const log = vi.fn();
+    expect(() => removeInfrastructureDirs(tmp.path, log)).not.toThrow();
+    expect(log).not.toHaveBeenCalled();
+  });
 });
 
 describe("collectEmbeddedPackageNames", () => {

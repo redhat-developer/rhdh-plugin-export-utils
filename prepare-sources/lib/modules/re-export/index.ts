@@ -75,6 +75,40 @@ export function readAnnotation(manifestJson: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/**
+ * Read the `io.backstage.dynamic-packages` annotation from a locally built
+ * image, mirroring the transport fallbacks of validate-plugin-payload.sh:
+ * `skopeo containers-storage` first (blocked by unshare restrictions on some
+ * GitHub-hosted runners), then `skopeo docker-daemon`, then the container
+ * tool's own image inspect (Annotations, then Config.Labels).
+ */
+export function readDynamicPackagesAnnotation(tag: string, cwd: string): string | undefined {
+  for (const transport of [`containers-storage:${tag}`, `docker-daemon:${tag}`]) {
+    try {
+      const annotation = readAnnotation(
+        execCapture("skopeo", ["inspect", "--raw", transport], { cwd }),
+      );
+      if (annotation !== undefined && annotation !== "") return annotation;
+    } catch {
+      // transport unavailable or image not present there — try the next
+    }
+  }
+  for (const template of [
+    `{{index .Annotations "${ANNOTATION_KEY}"}}`,
+    `{{index .Config.Labels "${ANNOTATION_KEY}"}}`,
+  ]) {
+    try {
+      const annotation = execCapture("podman", ["image", "inspect", "--format", template, tag], {
+        cwd,
+      }).trim();
+      if (annotation !== "" && annotation !== "<no value>") return annotation;
+    } catch {
+      // podman unavailable or image not present — try the next template
+    }
+  }
+  return undefined;
+}
+
 /** Message of an unknown thrown value. */
 export function errorMessage(cause: unknown): string {
   if (cause instanceof Error) return cause.message;
@@ -454,10 +488,7 @@ export async function run(ctx: ModuleContext): Promise<void> {
     const annotations: Record<string, string> = {};
     for (const tag of new Set(imageTags)) {
       const pluginName = pluginNameFromTag(tag);
-      const manifest = execCapture("skopeo", ["inspect", "--raw", `containers-storage:${tag}`], {
-        cwd: ws,
-      });
-      const annotation = readAnnotation(manifest);
+      const annotation = readDynamicPackagesAnnotation(tag, ws);
       if (annotation === undefined) {
         throw new Error(`No ${ANNOTATION_KEY} annotation for image ${tag}`);
       }
