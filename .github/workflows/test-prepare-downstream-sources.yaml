@@ -28,8 +28,6 @@ jobs:
       image-registry-user: ${{ github.actor }}
     secrets:
       image-registry-password: ${{ secrets.GITHUB_TOKEN }}
+    # publish-container: false — no image push, so no packages/attestations/id-token.
     permissions:
       contents: write
-      packages: write
-      attestations: write
-      id-token: write

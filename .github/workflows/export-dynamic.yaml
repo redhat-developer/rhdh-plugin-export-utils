@@ -397,6 +397,8 @@ jobs:
           workspace-path: ${{ steps.prepare-paths.outputs.workspace_path }}
           overlay-path: ${{ steps.prepare-paths.outputs.overlay_path }}
 
+      # NOTE: partial artifact — the prepare-sources CLI implements 2/13 modules
+      # so far; oras stays unused until construct-artifact (RHIDP-15845) lands.
       - name: Upload prepared downstream sources
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ inputs.prepare-downstream-sources && success() && steps.prepare-downstream-sources.outcome == 'success' }}
