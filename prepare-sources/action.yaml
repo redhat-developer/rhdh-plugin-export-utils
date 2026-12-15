@@ -29,6 +29,16 @@ runs:
     # action, not just the export-dynamic workflow.
     - name: Install oras
       uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      with:
+        version: 1.4.0
+
+    # lib/cli.ts needs Node >= 24 (import.meta.main; type stripping >= 22.18).
+    # The caller workflow may default to 20.x when versions.json lacks .node,
+    # which would fail later as an obscure syntax error — fail fast here instead.
+    - name: Check Node version
+      shell: bash
+      run: >
+        node -e "if (parseInt(process.versions.node) < 24) { console.error('prepare-sources needs Node >= 24, got ' + process.versions.node); process.exit(1) }"
 
     - name: Prepare sources
       shell: bash
