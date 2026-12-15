@@ -240,13 +240,13 @@ jobs:
         run: echo "$INPUT_PLUGINS_ROOT/../.. :" && ls -al ../../ && echo "$INPUT_PLUGINS_ROOT/.. :" && ls -al .. && echo "$INPUT_PLUGINS_ROOT :" && ls -al
 
       # Same major.minor helper used by discovery/compatibility (RHDHBUGS-3477 / RHDHBUGS-3500).
-      # github.job_workflow_sha is the commit of this reusable workflow file.
+      # job.workflow_sha is the commit of this reusable workflow file.
       - name: Checkout export-utils compatibility helpers
         if: ${{ inputs.plugins-repo-backstage-version != '' }}
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           repository: redhat-developer/rhdh-plugin-export-utils
-          ref: ${{ github.job_workflow_sha }}
+          ref: ${{ job.workflow_sha }}
           path: _export-utils
           sparse-checkout: common/scripts/backstage-version-compatible.sh
           sparse-checkout-cone-mode: false
