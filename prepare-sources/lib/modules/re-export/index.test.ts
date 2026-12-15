@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { SpawnSyncOptions, SpawnSyncReturns } from "node:child_process";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   return { ...actual, spawnSync: vi.fn() };
 });
+
+import { spawnSync } from "node:child_process";
 
 import {
   loadFixture,
@@ -21,10 +24,50 @@ import {
   pluginNameFromTag,
   readAnnotation,
   readCliVersions,
+  readDynamicPackagesAnnotation,
   readPackageName,
   readPackageJson,
   run,
 } from "./index.ts";
+
+const ANNOTATION_KEY = "io.backstage.dynamic-packages";
+
+const ok = (stdout: string): SpawnSyncReturns<string> => ({
+  pid: 1,
+  output: [],
+  status: 0,
+  signal: null,
+  stdout,
+  stderr: "",
+});
+const fail = (stderr = ""): SpawnSyncReturns<string> => ({
+  pid: 1,
+  output: [],
+  status: 1,
+  signal: null,
+  stdout: "",
+  stderr,
+});
+const manifest = (annotation?: string): string =>
+  JSON.stringify({
+    annotations: annotation === undefined ? {} : { [ANNOTATION_KEY]: annotation },
+  });
+
+/** Install a spawnSync fake that records every call. */
+function mockSpawn(
+  handler: (file: string, args: readonly string[]) => SpawnSyncReturns<string>,
+): string[][] {
+  const calls: string[][] = [];
+  vi.mocked(spawnSync).mockReset();
+  vi.mocked(spawnSync).mockImplementation(
+    (file: string, args?: readonly string[], _options?: SpawnSyncOptions) => {
+      const list = args ?? [];
+      calls.push([file, ...list]);
+      return handler(file, list);
+    },
+  );
+  return calls;
+}
 
 /**
  * Fixture catalog (`__fixtures__/<name>/` — name doubles as the Vitest case title):
@@ -62,12 +105,13 @@ import {
  * - `throws-when-export-publishes-no-image` — the export script exits 0 but
  *   publishes no tag (silent skip); the zero-tag guard records the failure
  * - `throws-when-annotation-is-missing` — packaged image has no
- *   `io.backstage.dynamic-packages` annotation
+ *   `io.backstage.dynamic-packages` annotation on any transport
  * - `throws-when-no-cli-binary-and-no-versions-json` — neither a local
  *   `rhdh-cli` binary nor a `versions.json` to fall back to
  * - `ignores-image-removal-failures` — `podman rmi` fails; annotations are
  *   still written
- * - `throws-when-skopeo-is-not-on-path` — annotation extraction cannot run
+ * - `throws-when-skopeo-is-not-on-path` — neither skopeo nor podman can
+ *   produce the annotation; extraction fails clearly after the fallbacks
  * - `throws-when-focus-modifies-yarn-lock` — focused install changes the
  *   lockfile
  *
@@ -289,6 +333,83 @@ describe("re-export", () => {
 
     it("stringifies other values", () => {
       expect(errorMessage("plain")).toBe("plain");
+    });
+  });
+  describe("readDynamicPackagesAnnotation", () => {
+    const TAG = "localhost/rhdh/fixtures-topology-backend:1.4.2";
+
+    it("returns the annotation from containers-storage when readable", () => {
+      const calls = mockSpawn((file) => {
+        if (file === "skopeo") return ok(manifest("an-storage"));
+        return fail();
+      });
+      expect(readDynamicPackagesAnnotation(TAG, ".")).toBe("an-storage");
+      expect(calls).toEqual([["skopeo", "inspect", "--raw", `containers-storage:${TAG}`]]);
+    });
+
+    it("falls back to docker-daemon when containers-storage is blocked", () => {
+      const calls = mockSpawn((file, args) => {
+        if (file === "skopeo" && args[2] === `containers-storage:${TAG}`) {
+          return fail("Error during unshare(...): Operation not permitted");
+        }
+        if (file === "skopeo") return ok(manifest("an-docker"));
+        return fail();
+      });
+      expect(readDynamicPackagesAnnotation(TAG, ".")).toBe("an-docker");
+      expect(calls).toEqual([
+        ["skopeo", "inspect", "--raw", `containers-storage:${TAG}`],
+        ["skopeo", "inspect", "--raw", `docker-daemon:${TAG}`],
+      ]);
+    });
+
+    it("continues past a readable manifest that lacks the annotation", () => {
+      mockSpawn((file, args) => {
+        if (file === "skopeo" && args[2] === `containers-storage:${TAG}`) {
+          return ok(manifest());
+        }
+        if (file === "skopeo") return ok(manifest("an-docker"));
+        return fail();
+      });
+      expect(readDynamicPackagesAnnotation(TAG, ".")).toBe("an-docker");
+    });
+
+    it("falls back to podman image inspect annotations", () => {
+      const calls = mockSpawn((file, args) => {
+        if (file === "skopeo") return fail("Error during unshare(...)");
+        if (file === "podman" && args[3]?.includes(".Annotations")) return ok("an-podman\n");
+        return fail();
+      });
+      expect(readDynamicPackagesAnnotation(TAG, ".")).toBe("an-podman");
+      expect(calls).toEqual([
+        ["skopeo", "inspect", "--raw", `containers-storage:${TAG}`],
+        ["skopeo", "inspect", "--raw", `docker-daemon:${TAG}`],
+        [
+          "podman",
+          "image",
+          "inspect",
+          "--format",
+          `{{index .Annotations "${ANNOTATION_KEY}"}}`,
+          TAG,
+        ],
+      ]);
+    });
+
+    it("falls back to Config.Labels when Annotations is <no value>", () => {
+      mockSpawn((file, args) => {
+        if (file === "podman" && args[3]?.includes(".Annotations")) return ok("<no value>\n");
+        if (file === "podman" && args[3]?.includes(".Config.Labels")) return ok("an-labels\n");
+        return fail("Error during unshare(...)");
+      });
+      expect(readDynamicPackagesAnnotation(TAG, ".")).toBe("an-labels");
+    });
+
+    it("returns undefined when every transport fails", () => {
+      const calls = mockSpawn((file) => {
+        if (file === "podman") return ok("\n");
+        return fail("Error during unshare(...)");
+      });
+      expect(readDynamicPackagesAnnotation(TAG, ".")).toBeUndefined();
+      expect(calls).toHaveLength(4);
     });
   });
 });

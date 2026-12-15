@@ -144,8 +144,15 @@ export function removeInfrastructureDirs(workspacePath: string, log: (msg: strin
   ];
   for (const pattern of infraPatterns) {
     for (const dir of fs.globSync(pattern)) {
-      if (!fs.statSync(dir).isDirectory()) continue;
-      if (!isContainedIn(dir, workspacePath)) continue;
+      // Removing a parent directory earlier in this loop can make a nested
+      // glob match vanish mid-iteration, and dangling symlinks stat as
+      // ENOENT — both are already gone, so skip instead of failing.
+      try {
+        if (!fs.statSync(dir).isDirectory()) continue;
+        if (!isContainedIn(dir, workspacePath)) continue;
+      } catch {
+        continue;
+      }
       fs.rmSync(dir, { recursive: true, force: true });
       log(`removed ${path.relative(workspacePath, dir)}`);
     }
