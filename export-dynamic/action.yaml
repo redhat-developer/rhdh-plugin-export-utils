@@ -59,6 +59,16 @@ inputs:
     default: ""
     required: false
 
+  push-container-image:
+    description: Push built container images to the registry
+    default: "true"
+    required: false
+
+  image-archive-directory:
+    description: Save built OCI images here when push-container-image is false
+    default: ""
+    required: false
+
   last-publish-commit:
     description: Optional commit ID of the last successful publishing of plugin container images
     default: ""
@@ -116,7 +126,8 @@ runs:
         INPUTS_SOURCE_PATCH_FILE_NAME: "${{ inputs.source-patch-file-name }}"
         INPUTS_IMAGE_REPOSITORY_PREFIX: "${{ inputs.image-repository-prefix }}"
         INPUTS_IMAGE_TAG_PREFIX: "${{ inputs.image-tag-prefix }}"
-        INPUTS_PUSH_CONTAINER_IMAGE: "true"
+        INPUTS_PUSH_CONTAINER_IMAGE: "${{ inputs.push-container-image }}"
+        INPUTS_IMAGE_ARCHIVE_DIRECTORY: "${{ inputs.image-archive-directory }}"
         INPUTS_LAST_PUBLISH_COMMIT: "${{ inputs.last-publish-commit }}"
       # Fail the step on empty/failed exports; callers that still need failed-exports use always().
       run: |
