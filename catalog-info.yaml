@@ -1,0 +1,14 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: rhdh-plugin-export-utils
+  title: RHDH Plugin Export Utilities
+  description: Shared tools for exporting and packaging dynamic plugins.
+  annotations:
+    github.com/project-slug: redhat-developer/rhdh-plugin-export-utils
+    backstage.io/source-location: url:https://github.com/redhat-developer/rhdh-plugin-export-utils/
+spec:
+  type: build-tooling
+  lifecycle: production
+  owner: group:default/rhdh-plugin-team
+  system: rhdh-plugin-delivery
