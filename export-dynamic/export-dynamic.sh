@@ -2,6 +2,7 @@
 
 errors=()
 images=()
+image_count=0
 IFS=$'\n'
 
 workspaceOverlayFolder="$(dirname "${INPUTS_PLUGINS_FILE}")"
@@ -79,6 +80,14 @@ run_cli() {
 }
 
 set -e
+if [[ -n "${INPUTS_IMAGE_ARCHIVE_DIRECTORY:-}" ]]; then
+    if [[ "${INPUTS_PUSH_CONTAINER_IMAGE}" == "true" || -z "${INPUTS_IMAGE_REPOSITORY_PREFIX}" ]]; then
+        echo "Image archiving requires a repository prefix and push-container-image=false" >&2
+        exit 1
+    fi
+    mkdir -p "${INPUTS_IMAGE_ARCHIVE_DIRECTORY}"
+    : > "${INPUTS_IMAGE_ARCHIVE_DIRECTORY}/images.tsv"
+fi
 if [[ "${INPUTS_LAST_PUBLISH_COMMIT}" != "" ]]
 then
     pushd "${workspaceOverlayFolder}"  > /dev/null
@@ -211,8 +220,21 @@ else
                         echo " Error pushing container image"
                         errors+=("${pluginPath}")
                     fi
-                else
+                elif [[ -n "${INPUTS_IMAGE_ARCHIVE_DIRECTORY:-}" ]]
+                then
+                    image_count=$((image_count + 1))
+                    archive_name=$(printf 'image-%04d.oci.tar' "$image_count")
+                    archive_path="${INPUTS_IMAGE_ARCHIVE_DIRECTORY}/${archive_name}"
+                    echo "========== Archiving Container ${PLUGIN_CONTAINER_TAG} =========="
+                    if skopeo copy "containers-storage:${PLUGIN_CONTAINER_TAG}" "oci-archive:${archive_path}"; then
+                        printf '%s\t%s\n' "$archive_name" "$PLUGIN_CONTAINER_TAG" >> "${INPUTS_IMAGE_ARCHIVE_DIRECTORY}/images.tsv"
                         images+=("${PLUGIN_CONTAINER_TAG}")
+                    else
+                        echo " Error archiving container image"
+                        errors+=("${pluginPath}")
+                    fi
+                else
+                    images+=("${PLUGIN_CONTAINER_TAG}")
                 fi
             else
                 echo " Error building container image"
